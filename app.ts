@@ -58,12 +58,160 @@ function theme() {
 }
 theme();
 const has = (i: number, b: Book) => lists[i].includes(b.id);
+let recent: Book[] = [],
+  pending: Book[] = [],
+  active = false,
+  nextRequest = 0,
+  retryTimer = 0;
+function validate(b: Book) {
+  return (
+    b &&
+    typeof b.id === "string" &&
+    /^a?\d+$/.test(b.id) &&
+    [
+      b.title,
+      b.author,
+      b.type,
+      b.date,
+      b.link,
+      b.source,
+      ...(b.genres || []),
+    ].every((v) => typeof v === "string") &&
+    Array.isArray(b.genres) &&
+    [b.series, b.isbn13, b.isbn10, b.publisher, b.summary].every(
+      (x) => x === undefined || typeof x === "string",
+    ) &&
+    /^https:\/\/(books\.apple\.com|ndlsearch\.ndl\.go\.jp)\//.test(b.link) &&
+    (!b.google ||
+      (typeof b.google === "string" &&
+        /^https:\/\/books\.google\.com\//.test(b.google))) &&
+    (!b.cover ||
+      (typeof b.cover === "string" &&
+        /^https:\/\/(books\.google\.com|cover\.openbd\.jp|www\.hanmoto\.com|is\d+-ssl\.mzstatic\.com)\//.test(
+          b.cover,
+        )))
+  );
+}
+const live = $("#live");
+function persist() {
+  const saved = new Set(lists.flat());
+  recent = recent.filter((b, i) => i < 400 || saved.has(b.id));
+  try {
+    localStorage.discovery = JSON.stringify(recent);
+  } catch {
+    live.textContent = "端末の保存容量が不足しています";
+  }
+}
+function eligible(b: Book, excluded: Set<string>) {
+  const [withCover, summary] = cfg.flags;
+  return (
+    !excluded.has(work(b)) &&
+    (!withCover || b.cover) &&
+    (!summary || b.summary) &&
+    (!cfg.year || b.date.startsWith(cfg.year.slice(0, 3))) &&
+    match(b, q, g, cfg.type) &&
+    (mode === 1 ||
+      (mode === 0 && b.rank) ||
+      (mode === 2 &&
+        !!b.date &&
+        +b.date.slice(0, 4) <= new Date().getFullYear() - 5))
+  );
+}
+function blocked() {
+  return new Set(
+    books
+      .filter(
+        (b) =>
+          has(3, b) ||
+          (cfg.flags[2] && has(4, b)) ||
+          (cfg.flags[3] && has(2, b)) ||
+          (mode === 2 && b.rank),
+      )
+      .map(work),
+  );
+}
+function canDiscover() {
+  return shelf < 0 && mode !== 0 && !q && !sort && !cfg.flags[1];
+}
+function status(message = "") {
+  if (!canDiscover()) {
+    live.textContent = "";
+    return;
+  }
+  live.innerHTML =
+    message ||
+    (pending.length
+      ? "新しく見つけた本 " +
+        pending.length +
+        "冊 " +
+        btn("shuffle", "今見る", "shuffle")
+      : active
+        ? "新しい本を探しています…"
+        : "");
+}
+async function discover() {
+  status();
+  if (!canDiscover() || active || pending.length > 30) return;
+  clearTimeout(retryTimer);
+  if (Date.now() < nextRequest) {
+    retryTimer = window.setTimeout(discover, nextRequest - Date.now() + 50);
+    if (!pending.length) status("次の本を探す準備中…");
+    return;
+  }
+  active = true;
+  nextRequest = Date.now() + 5000;
+  status();
+  const params = new URLSearchParams({
+    genre: g,
+    type: cfg.type,
+    decade: cfg.year.slice(0, 4),
+  });
+  if (mode === 2) params.set("old", "1");
+  try {
+    const r = await fetch("/api/discover?" + params, {
+      signal: AbortSignal.timeout(24500),
+    });
+    if (!r.ok) throw Error();
+    const data: Book[] = await r.json();
+    const known = new Set(books.map((b) => b.id));
+    const added = data.filter((b) => {
+      if (!validate(b) || known.has(b.id)) return false;
+      known.add(b.id);
+      return true;
+    });
+    books.push(...added);
+    recent.unshift(...added);
+    persist();
+    const exclude = blocked();
+    if (canDiscover())
+      pending.push(
+        ...added.filter((b) => eligible(b, exclude) && !seen.has(work(b))),
+      );
+    active = false;
+    if (
+      pending.length &&
+      !pool.length &&
+      end.getBoundingClientRect().top < innerHeight + 450
+    )
+      more(false);
+    status(
+      !pending.length
+        ? "取得済みの本を表示中 " + btn("retry", "さらに探す")
+        : "",
+    );
+  } catch {
+    active = false;
+    nextRequest = Date.now() + 8000;
+    status("取得済みの本を表示中 " + btn("retry", "再取得"));
+  }
+}
 function toggle(i: number, id: string) {
   const l = lists[i],
     p = l.indexOf(id);
   if (p >= 0) l.splice(p, 1);
   if (p < 0 || i === 4) l.unshift(id);
   localStorage.lists = JSON.stringify(lists);
+  persist();
 }
 function cover(b: Book) {
   return (
@@ -135,13 +283,21 @@ document.addEventListener(
   },
   true,
 );
-function more() {
-  let page = draw(pool, seen, 24, !!sort || shelf >= 0);
+function more(load = true) {
+  const fresh = draw(pending, seen, 16);
+  let page = [
+    ...fresh,
+    ...draw(pool, seen, 24 - fresh.length, !!sort || shelf >= 0),
+  ];
+  if (load) void discover();
   grid.insertAdjacentHTML("beforeend", page.map(card).join(""));
-  end.innerHTML = pool.length
-    ? "読み込み中…"
-    : (grid.childElementCount ? "ここまでです。" : "該当する本がありません。") +
-      btn("reset", shelf >= 0 ? "ホームへ" : "最初から探す", "shuffle");
+  end.innerHTML =
+    pool.length || pending.length
+      ? "読み込み中…"
+      : (grid.childElementCount
+          ? "ここまでです。"
+          : "該当する本がありません。") +
+        btn("reset", shelf >= 0 ? "ホームへ" : "最初から探す", "shuffle");
   if (pool.length)
     requestAnimationFrame(() => {
       if (end.getBoundingClientRect().top < innerHeight + 400) more();
@@ -149,7 +305,7 @@ function more() {
 }
 new IntersectionObserver(
   (es) => {
-    if (pool.length && es[0].isIntersecting) more();
+    if ((pool.length || pending.length) && es[0].isIntersecting) more();
   },
   { rootMargin: "500px" },
 ).observe(end);
@@ -162,6 +318,7 @@ const options = (a: string[], v: string) =>
 const shelfbar = () =>
   names.map((t, i) => btn("shelf", t, "", shelf === i, String(i))).join("");
 function refresh(keep = false) {
+  if (!keep) pending = [];
   scrollTo(0, 0);
   if (!keep || !cfg.flags[4]) seen.clear();
   let tabs = ["話題の本", "すべての本", "隠れた本"]
@@ -228,36 +385,14 @@ function refresh(keep = false) {
     inline: "nearest",
   });
   grid.innerHTML = "";
-  const [withCover, summary, visited, read] = cfg.flags;
-  const excluded = new Set(
-    books
-      .filter(
-        (b) =>
-          has(3, b) ||
-          (visited && has(4, b)) ||
-          (read && has(2, b)) ||
-          (mode === 2 && b.rank),
-      )
-      .map(work),
-  );
+  const excluded = blocked();
   pool =
     shelf >= 0
       ? lists[shelf]
           .map((id) => books.find((b) => b.id === id))
           .filter((b): b is Book => !!b)
           .reverse()
-      : books.filter(
-          (b) =>
-            !excluded.has(work(b)) &&
-            (!withCover || b.cover) &&
-            (!summary || b.summary) &&
-            (!cfg.year || b.date.startsWith(cfg.year.slice(0, 3))) &&
-            match(b, q, g, cfg.type) &&
-            (mode === 1 ||
-              (mode === 0 && b.rank) ||
-              (mode === 2 &&
-                +b.date.slice(0, 4) <= new Date().getFullYear() - 5)),
-        );
+      : books.filter((b) => eligible(b, excluded));
   if (shelf < 0 && !sort) {
     // Each work has one ticket even if more than one edition matched.
     const unique = new Map<string, Book>();
@@ -422,7 +557,10 @@ document.addEventListener("change", async (e) => {
   }
   if (el.files?.[0])
     try {
-      let a = JSON.parse(await el.files[0].text());
+      const backup = JSON.parse(await el.files[0].text());
+      let a = Array.isArray(backup) ? backup : backup.lists;
+      const extra: Book[] = backup.books || [];
+      if (!Array.isArray(extra) || !extra.every(validate)) throw Error();
       if (
         !Array.isArray(a) ||
         a.length !== 5 ||
@@ -434,6 +572,14 @@ document.addEventListener("change", async (e) => {
       )
         throw Error();
       lists = lists.map((l, i) => Array.from(new Set<string>(l.concat(a[i]))));
+      const ids = new Set(books.map((b) => b.id));
+      for (const b of extra)
+        if (!ids.has(b.id)) {
+          recent.push(b);
+          books.push(b);
+          ids.add(b.id);
+        }
+      persist();
       localStorage.lists = JSON.stringify(lists);
       dialog.close();
       refresh();
@@ -447,6 +593,9 @@ document.addEventListener("click", (e) => {
   e.preventDefault();
   const { action, v = "" } = el.dataset;
   switch (action) {
+    case "retry":
+      void discover();
+      return;
     case "close":
       dialog.close();
       return;
@@ -455,7 +604,15 @@ document.addEventListener("click", (e) => {
       return;
     case "export": {
       let a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([JSON.stringify(lists)]));
+      const saved = new Set(lists.flat());
+      a.href = URL.createObjectURL(
+        new Blob([
+          JSON.stringify({
+            lists,
+            books: recent.filter((b) => saved.has(b.id)),
+          }),
+        ]),
+      );
       a.download = "honyurari.json";
       a.click();
       return;
@@ -537,7 +694,9 @@ $("#tools").innerHTML = actions
 fetch("/books.json")
   .then((r) => r.json())
   .then((data) => {
-    books = data;
+    recent = JSON.parse(localStorage.discovery || "[]");
+    const known = new Set(data.map((b: Book) => b.id));
+    books = data.concat(recent.filter((b) => !known.has(b.id)));
     refresh();
   })
   .catch(

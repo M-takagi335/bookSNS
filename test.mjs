@@ -28,3 +28,14 @@ test("抽選分布と重複", () => {
   while (pool.length) n += draw(pool, seen).length;
   assert.equal(n, new Set(all.map(work)).size);
 });
+
+import { query, parseBooks } from "./api/discover.js";
+test("国会図書館の検索条件", () => {
+  const p = query(
+    new URLSearchParams({ genre: "科学", decade: "2010", old: "1" }),
+  );
+  assert.equal(p.get("ndc"), "4");
+  assert(+p.get("from") >= 2010 && +p.get("until") <= 2019);
+  assert(+p.get("idx") >= 1);
+  assert.deepEqual(parseBooks("<rss><channel/></rss>"), []);
+});

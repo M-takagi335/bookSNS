@@ -1,3 +1,4 @@
+import { classify } from "./classify.mjs";
 import fs from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { genres } from "./public/core.js";
@@ -32,41 +33,7 @@ for (let b of Object.values({ ...apple.books, ...paper })) {
     )
   )
     continue;
-  let t = [b.title, ...(b.raw || [])].join(" "),
-    n = b.ndc || "";
-  let tags = genres.filter(
-    (g) => g !== "その他" && g.split("・").some((p) => t.includes(p)),
-  );
-  for (let [g, re] of Object.entries({
-    小説全般: /小説|文学|(?<!ノン)フィクション|^913/,
-    科学: /科学|物理|数学|宇宙|生物|^4/,
-    歴史: /歴史|日本史|世界史|^2/,
-    ビジネス: /経営|ビジネス/,
-    ミステリー: /推理|ミステリ/,
-    エッセイ: /随筆|エッセイ|^914/,
-    教養: /哲学|社会|政治|科学|経済|歴史|^[1-4]/,
-    数学: /^41/,
-    宇宙: /^44/,
-    物理学: /^42/,
-    生物学: /^46/,
-    "医学・健康": /^49/,
-    経済: /^33/,
-    政治: /^31/,
-    社会: /^36/,
-    日本史: /^21/,
-    "哲学・思想": /^1[0-3]/,
-    心理学: /^14/,
-    宗教: /^1[6-9]/,
-    世界史: /^20|^2[2-7]/,
-    教育: /^37/,
-    "言語・語学": /^8/,
-    "芸術・文化": /^7/,
-    "IT・テクノロジー": /^007|人工知能|コンピュータ/,
-    ノンフィクション: /^916/,
-    その他: /マンガ/,
-  }))
-    if (re.test(n + " " + t)) tags.push(g);
-  b.genres = JSON.stringify(tags.length ? [...new Set(tags)] : ["分類不明"]);
+  b.genres = JSON.stringify(classify(b, genres));
   if (b.rank && !b.rankDate) b.rankDate = apple.done.rank;
   insert.run(...keys.map((k) => b[k] ?? null));
 }
