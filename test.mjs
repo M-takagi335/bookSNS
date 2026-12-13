@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { draw, match, work } from "./public/core.js";
 import { isbn } from "./isbn.mjs";
-let all = JSON.parse(fs.readFileSync("public/books.json"));
+let all = JSON.parse(fs.readFileSync("test-books.json"));
 test("ISBN", () => {
   assert.equal(isbn("４-１２-１０１０６２-０").isbn13, "9784121010629");
   assert(!isbn("9784167110124"));
@@ -43,7 +43,7 @@ test("国会図書館の検索条件", () => {
 import { plain, matchEdition } from "./api/summary.js";
 test("内容紹介を安全に整形し、別の巻や著者を除く", () => {
   assert.equal(plain("<b>本</b><br>紹介<script>alert(1)</script>"), "本\n紹介");
-  const book = all.find((b) => b.isbn13 && b.title.includes(" : "));
+  const book = all.find((b) => b.isbn13);
   const items = [
     {
       trackName: book.title.replace(" : ", " "),

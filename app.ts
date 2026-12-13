@@ -59,10 +59,11 @@ function theme() {
 theme();
 const has = (i: number, b: Book) => lists[i].includes(b.id);
 let recent: Book[] = [],
-  pending: Book[] = [],
-  active = false,
+  generation = 0,
   nextRequest = 0,
-  retryTimer = 0;
+  active = false,
+  paused = false;
+let request: AbortController | undefined;
 function validate(b: Book) {
   return (
     b &&
@@ -95,7 +96,7 @@ function validate(b: Book) {
 const live = $("#live");
 function persist() {
   const saved = new Set(lists.flat());
-  recent = recent.filter((b, i) => i < 400 || saved.has(b.id));
+  recent = books.filter((b) => saved.has(b.id));
   try {
     localStorage.discovery = JSON.stringify(recent);
   } catch {
@@ -105,6 +106,7 @@ function persist() {
 function eligible(b: Book, excluded: Set<string>) {
   const [withCover, summary] = cfg.flags;
   return (
+    !has(3, b) &&
     !excluded.has(work(b)) &&
     (!withCover || b.cover) &&
     (!summary || b.summary || descriptions.get(b.id)?.text) &&
@@ -130,80 +132,108 @@ function blocked() {
       .map(work),
   );
 }
-function canDiscover() {
-  return shelf < 0 && mode !== 0 && !q && !sort && !cfg.flags[1];
+
+function remember(data: Book[]) {
+  const map = new Map(books.map((b) => [b.id, b]));
+  for (const b of data) map.set(b.id, b);
+  books = [...map.values()];
+  persist();
 }
-function status(message = "") {
-  if (!canDiscover()) {
-    live.textContent = "";
-    return;
+async function remote(params: URLSearchParams, signal: AbortSignal) {
+  for (let n = 0; n < 2; n++) {
+    const delay = nextRequest - Date.now();
+    if (delay > 0) await new Promise((r) => setTimeout(r, delay));
+    signal.throwIfAborted();
+    nextRequest = Date.now() + 3100;
+    const r = await fetch("/api/discover?" + params, {
+      cache: "no-store",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(21500)]),
+    });
+    if (r.status === 429 && n === 0) continue;
+    if (!r.ok) throw Error();
+    const rows: Book[] = await r.json();
+    return rows.filter(validate);
   }
-  live.innerHTML =
-    message ||
-    (pending.length
-      ? "新しく見つけた本 " +
-        pending.length +
-        "冊 " +
-        btn("shuffle", "今見る", "shuffle")
-      : active
-        ? "新しい本を探しています…"
-        : "");
+  return [];
 }
 async function discover() {
-  status();
-  if (!canDiscover() || active || pending.length > 30) return;
-  clearTimeout(retryTimer);
-  if (Date.now() < nextRequest) {
-    retryTimer = window.setTimeout(discover, nextRequest - Date.now() + 50);
-    if (!pending.length) status("次の本を探す準備中…");
-    return;
-  }
+  if (active || shelf >= 0 || paused) return;
+  const run = generation;
   active = true;
-  nextRequest = Date.now() + 5000;
-  status();
+  const ctrl = (request = new AbortController());
+  end.textContent = "本を探しています…";
   const params = new URLSearchParams({
     genre: g,
     type: cfg.type,
     decade: cfg.year.slice(0, 4),
   });
+  if (q) params.set("q", q.normalize("NFKC").replace(/\s/g, ""));
   if (mode === 2) params.set("old", "1");
+  if (mode === 0) params.set("rank", "1");
   try {
-    const r = await fetch("/api/discover?" + params, {
-      signal: AbortSignal.timeout(24500),
-    });
-    if (!r.ok) throw Error();
-    const data: Book[] = await r.json();
-    const known = new Set(books.map((b) => b.id));
-    const added = data.filter((b) => {
-      if (!validate(b) || known.has(b.id)) return false;
-      known.add(b.id);
-      return true;
-    });
-    books.push(...added);
-    recent.unshift(...added);
-    persist();
-    const exclude = blocked();
-    if (canDiscover())
-      pending.push(
-        ...added.filter((b) => eligible(b, exclude) && !seen.has(work(b))),
+    const data = await remote(params, ctrl.signal);
+    if (run !== generation) return;
+    remember(data);
+    const excluded = blocked();
+    const unique = new Map<string, Book>();
+    for (const b of data)
+      if (eligible(b, excluded) && !seen.has(work(b))) unique.set(work(b), b);
+    pool = [...unique.values()];
+    if (sort)
+      pool.sort((a, b) =>
+        sort === 3
+          ? b.title.localeCompare(a.title, "ja")
+          : (sort === 1 ? 1 : -1) * a.date.localeCompare(b.date),
       );
     active = false;
-    if (
-      pending.length &&
-      !pool.length &&
-      end.getBoundingClientRect().top < innerHeight + 450
-    )
-      more(false);
-    status(
-      !pending.length
-        ? "取得済みの本を表示中 " + btn("retry", "さらに探す")
-        : "",
-    );
+    if (!pool.length) {
+      paused = true;
+      end.innerHTML =
+        (grid.childElementCount
+          ? "この条件で新しい本が見つかりませんでした。"
+          : "条件に合う本が見つかりませんでした。") +
+        btn("retry", "もう一度探す");
+      return;
+    }
+    more();
   } catch {
+    if (run !== generation) return;
     active = false;
-    nextRequest = Date.now() + 8000;
-    status("取得済みの本を表示中 " + btn("retry", "再取得"));
+    paused = true;
+    end.innerHTML = "書籍を取得できませんでした。" + btn("retry", "再取得");
   }
+}
+async function restoreShelf() {
+  const run = generation;
+  const ctrl = (request = new AbortController());
+  const missing = lists[shelf].filter((id) => !books.some((b) => b.id === id));
+  if (!missing.length) return;
+  const apple = missing.filter((id) => id.startsWith("a"));
+  const queries = missing
+    .filter((id) => !id.startsWith("a"))
+    .map((q) => new URLSearchParams({ q }));
+  for (let i = 0; i < apple.length; i += 20)
+    queries.unshift(
+      new URLSearchParams({
+        ids: apple
+          .slice(i, i + 20)
+          .map((x) => x.slice(1))
+          .join(","),
+      }),
+    );
+  live.textContent = "以前の本棚の書誌を復元中…";
+  for (const p of queries) {
+    const data = await remote(p, ctrl.signal).catch(() => []);
+    if (run !== generation) return;
+    remember(data.filter((b) => missing.includes(b.id)));
+  }
+  const left = missing.filter((id) => !books.some((b) => b.id === id));
+  if (left.length !== missing.length) refresh(false, false);
+  live.innerHTML = left.length
+    ? left.length +
+      "冊の情報を取得できませんでした。" +
+      btn("shelf", "再取得", "", false, String(shelf))
+    : "";
 }
 function toggle(i: number, id: string) {
   const l = lists[i],
@@ -283,31 +313,31 @@ document.addEventListener(
   },
   true,
 );
-function more(load = true) {
-  const fresh = draw(pending, seen, 16);
-  let page = [
-    ...fresh,
-    ...draw(pool, seen, 24 - fresh.length, !!sort || shelf >= 0),
-  ];
-  if (load) void discover();
+
+function more() {
+  if (!pool.length && shelf < 0) {
+    void discover();
+    return;
+  }
+  const page = draw(pool, seen, 24, !!sort || shelf >= 0);
   grid.insertAdjacentHTML("beforeend", page.map(card).join(""));
-  end.innerHTML =
-    pool.length || pending.length
-      ? "読み込み中…"
-      : (grid.childElementCount
-          ? "ここまでです。"
-          : "該当する本がありません。") +
-        btn("reset", shelf >= 0 ? "ホームへ" : "最初から探す", "shuffle");
-  if (pool.length)
-    requestAnimationFrame(() => {
-      if (end.getBoundingClientRect().top < innerHeight + 400) more();
-    });
+  if (!pool.length && (shelf >= 0 || q || sort)) {
+    paused = true;
+    end.innerHTML = grid.childElementCount
+      ? "ここまでです。"
+      : "本棚に本がありません。";
+    return;
+  }
+  end.innerHTML = btn("retry", "さらに探す");
+  requestAnimationFrame(() => {
+    if (!paused && end.getBoundingClientRect().top < innerHeight + 400) more();
+  });
 }
 new IntersectionObserver(
   (es) => {
-    if ((pool.length || pending.length) && es[0].isIntersecting) more();
+    if (!paused && es[0].isIntersecting) more();
   },
-  { rootMargin: "500px" },
+  { rootMargin: "400px" },
 ).observe(end);
 const options = (a: string[], v: string) =>
   a
@@ -317,8 +347,12 @@ const options = (a: string[], v: string) =>
     .join("");
 const shelfbar = () =>
   names.map((t, i) => btn("shelf", t, "", shelf === i, String(i))).join("");
-function refresh(keep = false) {
-  if (!keep) pending = [];
+function refresh(keep = false, restore = true) {
+  generation++;
+  request?.abort();
+  active = paused = false;
+  pool = [];
+  live.textContent = "";
   scrollTo(0, 0);
   if (!keep || !cfg.flags[4]) seen.clear();
   let tabs = ["話題の本", "すべての本", "隠れた本"]
@@ -367,9 +401,7 @@ function refresh(keep = false) {
         menu +
         "</section>" +
         (mode === 0
-          ? "<p>Apple Books 国内有料総合・分野別ランキングより抽選　" +
-            books.find((b) => b.rank)?.rankDate?.slice(0, 10) +
-            "</p>"
+          ? "<p>Apple Books 国内有料分野別ランキングより抽選</p>"
           : mode === 2
             ? "<p>取得したランキングの掲載作を除く、刊行年が5年以上前の本</p>"
             : "") +
@@ -385,30 +417,18 @@ function refresh(keep = false) {
     inline: "nearest",
   });
   grid.innerHTML = "";
-  const excluded = blocked();
-  pool =
-    shelf >= 0
-      ? lists[shelf]
-          .map((id) => books.find((b) => b.id === id))
-          .filter((b): b is Book => !!b)
-          .reverse()
-      : books.filter((b) => eligible(b, excluded));
-  if (shelf < 0 && !sort) {
-    // Each work has one ticket even if more than one edition matched.
-    const unique = new Map<string, Book>();
-    for (const b of pool) {
-      const key = work(b);
-      if (!unique.has(key) || !unique.get(key)?.cover) unique.set(key, b);
-    }
-    pool = [...unique.values()];
-  }
-  if (shelf < 0 && sort)
-    pool.sort((a, b) =>
-      sort === 3
-        ? b.title.localeCompare(a.title, "ja")
-        : (sort === 1 ? 1 : -1) * a.date.localeCompare(b.date),
-    );
-  more();
+
+  if (shelf >= 0) {
+    pool = lists[shelf]
+      .map((id) => books.find((b) => b.id === id))
+      .filter((b): b is Book => !!b)
+      .reverse();
+    more();
+    if (restore) void restoreShelf();
+  } else if (search && !q) {
+    paused = true;
+    end.textContent = "著者名やタイトルなどを入力してください。";
+  } else void discover();
 }
 function show(html: string) {
   dialog.innerHTML =
@@ -565,14 +585,12 @@ function settings() {
       select("type", "種類", ["すべて", "新書", "文庫", "単行本", "電子書籍"]) +
       select("year", "出版年代", [
         "すべて",
-        ...Array.from(new Set(books.map((b) => b.date.slice(0, 3) + "0年代")))
-          .sort()
-          .reverse(),
+        ...["2020年代", "2010年代", "2000年代", "1990年代", "1980年代"],
       ]) +
       select("theme", "外観", ["システム", "ライト", "ダーク"]) +
       '<button class="primary">適用</button></form><h3>本棚のバックアップ</h3>' +
       btn("export", "JSONを保存") +
-      '<label>復元（追加）<input type="file" accept=".json"></label><p>書影取得済み ' +
+      '<label>復元（追加）<input type="file" accept=".json"></label><p>本棚・閲覧中の書影候補 ' +
       books.filter((b) => b.cover).length +
       " / " +
       books.length +
@@ -653,7 +671,8 @@ document.addEventListener("click", (e) => {
       );
       return;
     case "retry":
-      void discover();
+      paused = false;
+      more();
       return;
     case "close":
       dialog.close();
@@ -687,7 +706,18 @@ document.addEventListener("click", (e) => {
       grid
         .querySelector('[data-id="' + current + '"] .fav')
         ?.classList.toggle("active", lists[0].includes(current));
-      if (shelf >= 0 || +v === 3) {
+      if (
+        +v === 3 &&
+        shelf < 0 &&
+        has(
+          3,
+          books.find((b) => b.id === current)!,
+        )
+      ) {
+        grid.querySelector('[data-id="' + current + '"]')?.remove();
+        pool = pool.filter((b) => b.id !== current);
+      }
+      if (shelf >= 0) {
         const y = scrollY;
         refresh();
         scrollTo(0, y);
@@ -750,15 +780,12 @@ $("#tools").innerHTML = actions
   .slice(2)
   .map(([a, l, i]) => btn(a, l, i, false, "", a === "shelf" ? "" : "only"))
   .join("");
-fetch("/books.json")
-  .then((r) => r.json())
-  .then((data) => {
-    recent = JSON.parse(localStorage.discovery || "[]");
-    const known = new Set(data.map((b: Book) => b.id));
-    books = data.concat(recent.filter((b) => !known.has(b.id)));
-    refresh();
-  })
-  .catch(
-    () =>
-      (end.innerHTML = "書籍を取得できませんでした。再読み込みしてください。"),
+try {
+  books = JSON.parse(localStorage.discovery || "[]").filter(
+    (b: Book) => validate(b) && lists.some((l) => l.includes(b.id)),
   );
+} catch {
+  books = [];
+}
+persist();
+refresh();

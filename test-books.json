@@ -1,0 +1,114 @@
+[
+  {
+    "id": "a1507085597",
+    "title": "容疑者Xの献身",
+    "author": "東野圭吾",
+    "date": "2008-08-05",
+    "type": "電子書籍",
+    "cover": "https://is1-ssl.mzstatic.com/image/thumb/Publication123/v4/39/18/d5/3918d551-1109-335e-55e9-fe82e2444ad3/1671101200000000000M.jpg/400x400bb.jpg",
+    "status": "ok",
+    "link": "https://books.apple.com/jp/book/%E5%AE%B9%E7%96%91%E8%80%85x%E3%81%AE%E7%8C%AE%E8%BA%AB/id1507085597?uo=4",
+    "source": "Apple Books",
+    "created": "2026-12-13T03:15:19.077Z",
+    "updated": "2026-12-13T03:15:19.077Z",
+    "genres": [
+      "ミステリー",
+      "小説全般"
+    ]
+  },
+  {
+    "id": "a6819172313",
+    "title": "情景の殺人者 Scene Killer",
+    "author": "森博嗣",
+    "date": "2026-10-15",
+    "type": "電子書籍",
+    "cover": "https://is1-ssl.mzstatic.com/image/thumb/Publication221/v4/8b/ae/f4/8baef438-a9ba-1655-fef6-9d6c663950ab/BT000138124500300301900209.jpg/400x400bb.jpg",
+    "status": "ok",
+    "link": "https://books.apple.com/jp/book/%E6%83%85%E6%99%AF%E3%81%AE%E6%AE%BA%E4%BA%BA%E8%80%85-scene-killer/id6819172313?uo=4",
+    "source": "Apple Books",
+    "created": "2026-12-13T03:15:33.781Z",
+    "updated": "2026-12-13T03:15:33.781Z",
+    "genres": [
+      "ミステリー",
+      "小説全般"
+    ]
+  },
+  {
+    "id": "9784121800039",
+    "isbn13": "9784121800039",
+    "isbn10": "4121800036",
+    "title": "アーロン収容所 : 西欧ヒューマニズムの限界",
+    "author": "会田雄次",
+    "publisher": "中央公論新社",
+    "date": "2018-01",
+    "type": "新書",
+    "series": "中公新書 ; 3",
+    "ndc": "916",
+    "cover": "https://books.google.com/books/content?id=AatAswEACAAJ&printsec=frontcover&img=1&zoom=1",
+    "status": "ok",
+    "link": "https://ndlsearch.ndl.go.jp/books/R100000002-I028747627",
+    "source": "国立国会図書館",
+    "created": "2026-12-13T03:17:02.682Z",
+    "updated": "2026-12-13T03:17:03.822Z",
+    "genres": [
+      "ノンフィクション"
+    ],
+    "google": "https://books.google.com/books?id=AatAswEACAAJ&source=gbs_ViewAPI"
+  },
+  {
+    "id": "9784065432723",
+    "isbn13": "9784065432723",
+    "isbn10": "4065432723",
+    "title": "iPS細胞と医療 : 最新技術でどこまで臓器は治せるか",
+    "author": "高山和雄",
+    "publisher": "講談社",
+    "date": "2026-04",
+    "type": "新書",
+    "series": "ブルーバックス ; B-2327",
+    "ndc": "491.11",
+    "cover": "https://books.google.com/books/content?id=d5vn0QEACAAJ&printsec=frontcover&img=1&zoom=1",
+    "status": "ok",
+    "link": "https://ndlsearch.ndl.go.jp/books/R100000002-I034662963",
+    "source": "国立国会図書館",
+    "created": "2026-12-13T03:16:00.650Z",
+    "updated": "2026-12-13T03:16:01.671Z",
+    "genres": [
+      "科学",
+      "教養",
+      "医学・健康"
+    ],
+    "google": "https://books.google.com/books?id=d5vn0QEACAAJ&source=gbs_ViewAPI"
+  },
+  {
+    "id": "a6787891503",
+    "title": "王国",
+    "author": "湊かなえ",
+    "date": "2026-07-23",
+    "type": "電子書籍",
+    "cover": "https://is1-ssl.mzstatic.com/image/thumb/Publication211/v4/81/c5/e8/81c5e81c-292a-3d84-4d25-adfef8b19958/3389_obinashi.jpg/400x400bb.jpg",
+    "status": "ok",
+    "link": "https://books.apple.com/jp/book/%E7%8E%8B%E5%9B%BD/id6787891503?uo=4",
+    "source": "Apple Books",
+    "created": "2026-12-13T03:15:48.324Z",
+    "updated": "2026-12-13T03:15:48.324Z",
+    "genres": [
+      "ミステリー"
+    ]
+  },
+  {
+    "id": "a6776066722",
+    "title": "777 トリプルセブン",
+    "author": "伊坂幸太郎",
+    "date": "2026-06-16",
+    "type": "電子書籍",
+    "cover": "https://is1-ssl.mzstatic.com/image/thumb/Publication211/v4/59/f4/f3/59f4f366-d2e3-eb45-63f0-5b3797133991/04116664A22928300000.jpg/400x400bb.jpg",
+    "status": "ok",
+    "link": "https://books.apple.com/jp/book/777-%E3%83%88%E3%83%AA%E3%83%97%E3%83%AB%E3%82%BB%E3%83%96%E3%83%B3/id6776066722?uo=4",
+    "source": "Apple Books",
+    "created": "2026-12-13T03:17:14.210Z",
+    "updated": "2026-12-13T03:17:14.210Z",
+    "genres": [
+      "ミステリー"
+    ]
+  }
+]

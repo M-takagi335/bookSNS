@@ -1,47 +1,48 @@
 import { chromium, expect } from "@playwright/test";
-import assert from "node:assert/strict";
-import fs from "node:fs";
 const server = process.env.URL ? null : (await import("./local.mjs")).server;
 const browser = await chromium.launch({ channel: "msedge" });
 try {
-  const p = await browser.newPage({ viewport: { width: 390, height: 830 } });
-  const seed = new Set(
-    JSON.parse(fs.readFileSync("public/books.json")).map((b) => b.id),
-  );
+  const p = await browser.newPage({ viewport: { width: 390, height: 820 } });
+  p.setDefaultTimeout(32000);
+  p.on("pageerror", console.error);
+  let calls = 0,
+    seed = false;
+  p.on("request", (r) => {
+    if (r.url().includes("books.json")) seed = true;
+  });
   const wait = () =>
-    p.waitForResponse((r) => r.url().includes("/api/discover"), {
-      timeout: 30000,
-    });
+    p.waitForResponse(
+      (r) => r.url().includes("/api/discover") && r.status() === 200,
+    );
   let response = wait();
   await p.goto(process.env.URL || "http://127.0.0.1:3000", {
     waitUntil: "domcontentloaded",
   });
-  await p.waitForSelector("article .loaded");
-  for (let i = 0; i < 3; i++) {
-    let r = await response;
-    console.log("API", r.status());
-    if (r.ok) {
-      let data = await r.json();
-      let fresh = data.filter((b) => b.cover && !seed.has(b.id));
-      console.log("new", fresh.length, fresh[0]?.source, fresh[0]?.title);
-      if (fresh.length) break;
-    }
-    if (i === 2) throw Error("No fresh results");
-    response = wait();
-    await p.locator("#live button").click();
-  }
-  await expect(p.locator("#live")).toContainText("新しく");
-  await p.locator("#live button").click();
-  let first = p.locator("article").first();
-  await first.locator(".loaded").waitFor({ timeout: 15000 });
-  let id = await first.getAttribute("data-id");
-  assert(!seed.has(id));
-  await first.locator(".fav").click();
+  const batch = async () => {
+    let rows = await (await response).json();
+    await p.waitForSelector('article img.loaded:not([src="/apple.svg"])');
+    let ids = await p
+      .locator("article")
+      .evaluateAll((items) => items.map((x) => x.dataset.id));
+    console.log(++calls, rows.length, ids.length, ids[0]);
+    expect(ids.every((id) => rows.some((b) => b.id === id))).toBeTruthy();
+    return ids;
+  };
+  let first = await batch();
+  await p.locator(".fav").first().click();
+  response = wait();
+  await p.locator("nav [data-action=shuffle]").click();
+  let next = await batch();
+  expect(next.some((id) => first.includes(id))).toBeFalsy();
+  response = wait();
   await p.reload({ waitUntil: "domcontentloaded" });
-  await p.waitForSelector("article");
-  await p.locator("#tools [data-action=shelf]").click();
-  await expect(p.locator("article")).toHaveAttribute("data-id", id);
-  console.log("saved", id);
+  await batch();
+  await p.click("#tools [data-action=shelf]");
+  await expect(p.locator("article").first()).toHaveAttribute(
+    "data-id",
+    first[0],
+  );
+  expect(seed).toBeFalsy();
 } finally {
   await browser.close();
   server?.close();

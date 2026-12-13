@@ -26,6 +26,15 @@ const codes = {
 };
 const years = new Date().getFullYear();
 export function query(params) {
+  const term = params.get("q")?.normalize("NFKC").trim().slice(0, 120);
+  if (term) {
+    const key = isbn(term);
+    return new URLSearchParams({
+      dpid: "iss-ndl-opac",
+      cnt: "48",
+      ...(key ? { isbn: key.isbn13 } : { any: term }),
+    });
+  }
   let genre = params.get("genre"),
     type = params.get("type"),
     d = Number(params.get("decade"));
@@ -38,7 +47,7 @@ export function query(params) {
       ),
   );
   let ndc =
-    codes[genre] ||
+    (Object.hasOwn(codes, genre) && codes[genre]) ||
     pick(["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "913", "914"]);
   let q = {
     dpid: "iss-ndl-opac",
@@ -193,8 +202,10 @@ async function alternate(params) {
         ]);
   let data = JSON.parse(
     await read(
-      "https://itunes.apple.com/search?country=jp&media=ebook&limit=50&term=" +
-        encodeURIComponent(term),
+      params.has("ids")
+        ? "https://itunes.apple.com/lookup?country=jp&id=" + params.get("ids")
+        : "https://itunes.apple.com/search?country=jp&media=ebook&limit=80&term=" +
+            encodeURIComponent(params.get("q")?.slice(0, 120) || term),
     ),
   );
   return data.results
@@ -204,7 +215,7 @@ async function alternate(params) {
         /^https:\/\/is\d+-ssl\.mzstatic\.com\//.test(x.artworkUrl100) &&
         x.artistName &&
         Number.isInteger(x.trackId) &&
-        /[ぁ-ヿ]/.test(x.trackName) &&
+        /[一-龠ぁ-ヿ]/.test(x.trackName) &&
         !/無料|試し読み|分冊|お試し/.test(x.trackName),
     )
     .map((x) => ({
@@ -219,46 +230,86 @@ async function alternate(params) {
       cover: x.artworkUrl100.replace("100x100", "400x400"),
     }));
 }
-let busy,
-  last = 0;
-async function sample(params) {
-  let books = [];
-  if (params.get("type") !== "電子書籍") {
-    try {
-      books = await lookup(
-        parseBooks(
-          await read(
-            "https://ndlsearch.ndl.go.jp/api/opensearch?" + query(params),
-            10500,
-          ),
-        ).slice(0, 32),
-      );
-    } catch (e) {
-      console.warn("NDL", e.message);
-    }
-  }
-  if (
-    !books.some((b) => b.cover) &&
-    !["新書", "文庫"].includes(params.get("type"))
-  )
-    books.push(...(await alternate(params).catch(() => [])));
-  return books;
+async function ranking(params) {
+  const g = params.get("genre");
+  const genre =
+    { 小説全般: 9031, ビジネス: 9009, 科学: 9019, 歴史: 9015 }[g] ||
+    pick([9031, 9009, 9015, 9019, 9008]);
+  const feed = JSON.parse(
+    await read(
+      "https://itunes.apple.com/jp/rss/toppaidebooks/limit=100/genre=" +
+        Number(genre) +
+        "/json",
+    ),
+  ).feed;
+  return feed.entry.map((x, i) => ({
+    id: "a" + x.id.attributes["im:id"],
+    title: x["im:name"].label,
+    author: x["im:artist"].label,
+    date: x["im:releaseDate"].label.slice(0, 10),
+    link: x.id.label,
+    publisher: x["im:publisher"]?.label,
+    type: "電子書籍",
+    source: "Apple Books",
+    genres: classify(
+      { title: x["im:name"].label, raw: [x.category.attributes.label] },
+      genres,
+    ),
+    cover: x["im:image"].at(-1).label.replace("0x170bb", "400x400bb"),
+    rank: i + 1,
+    rankDate: new Date().toISOString(),
+  }));
 }
+async function sample(params) {
+  if (params.has("rank")) return ranking(params);
+  if (params.has("ids")) return alternate(params);
+  const jobs = [];
+  if (params.get("type") !== "電子書籍")
+    jobs.push(
+      read("https://ndlsearch.ndl.go.jp/api/opensearch?" + query(params), 8000)
+        .then(parseBooks)
+        .then((rows) => lookup(rows.slice(0, 32))),
+    );
+  if (
+    !["新書", "文庫", "単行本"].includes(params.get("type")) &&
+    !isbn(params.get("q") || "")
+  )
+    jobs.push(alternate(params));
+  const results = await Promise.allSettled(jobs);
+  if (results.every((x) => x.status === "rejected")) throw Error("unavailable");
+  const rows = results.flatMap((x) =>
+    x.status === "fulfilled" ? x.value : [],
+  );
+  if (params.has("old")) {
+    const top = await ranking(params).catch(() => []);
+    const popular = new Set(top.map((x) => x.id));
+    return rows.filter((x) => !popular.has(x.id));
+  }
+  return rows;
+}
+const last = new Map();
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "GET") return res.writeHead(405).end();
-  if (busy || Date.now() - last < 4000)
-    return res.writeHead(429, { "Retry-After": "5" }).end();
-  last = Date.now();
+  const params = new URL(req.url, "https://localhost").searchParams;
+  if (
+    params.has("ids") &&
+    !/^\d{1,15}(,\d{1,15}){0,19}$/.test(params.get("ids"))
+  )
+    return res.writeHead(400).end();
+  const key = req.headers["x-real-ip"] || req.socket.remoteAddress;
+  if (Date.now() - (last.get(key) || 0) < 2500)
+    return res.writeHead(429, { "Retry-After": "3" }).end();
+  if (last.size > 1000) last.clear();
+  last.set(key, Date.now());
   try {
-    busy = sample(new URL(req.url, "https://localhost").searchParams);
-    let books = await busy;
+    let books = await sample(params);
     res
-      .writeHead(books.length ? 200 : 503, {
+      .writeHead(200, {
         "Content-Type": "application/json; charset=utf-8",
       })
       .end(JSON.stringify(books));
-  } finally {
-    busy = null;
+  } catch {
+    res.writeHead(503).end("[]");
   }
 }

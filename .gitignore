@@ -13,3 +13,7 @@ public/core.js
 /test*.jpg
 /public/icons.svg
 /public/lucide.txt
+
+/paper.json
+/store.json
+/charts.json
