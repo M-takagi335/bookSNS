@@ -1,0 +1,30 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { draw, match, work } from "./public/core.js";
+import { isbn } from "./isbn.mjs";
+let all = JSON.parse(fs.readFileSync("public/books.json"));
+test("ISBN", () => {
+  assert.equal(isbn("４-１２-１０１０６２-０").isbn13, "9784121010629");
+  assert(!isbn("9784167110124"));
+});
+test("検索", () => {
+  for (let t of ["東野 圭吾", "森博嗣", "中公新書", "ﾌﾞﾙｰﾊﾞｯｸｽ"])
+    assert(
+      all.some((b) => match(b, t, "", "")),
+      t,
+    );
+  assert(all.some((b) => match(b, "", "科学", "新書")));
+});
+test("抽選分布と重複", () => {
+  let a = all.slice(0, 5),
+    counts = a.map(() => 0);
+  for (let i = 0; i < 10000; i++)
+    counts[a.indexOf(draw([...a], new Set(), 1)[0])]++;
+  assert(counts.every((n) => n > 1700 && n < 2300));
+  let seen = new Set(),
+    pool = all.concat(all),
+    n = 0;
+  while (pool.length) n += draw(pool, seen).length;
+  assert.equal(n, new Set(all.map(work)).size);
+});

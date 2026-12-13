@@ -1,0 +1,19 @@
+{
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^26.6.12",
+    "lucide-static": "^1.91.0",
+    "prettier": "^3.10.2",
+    "serve": "^14.2.8",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.12.1"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "tsc && node build.mjs",
+    "test": "npm run build && node --test test.mjs",
+    "start": "serve public"
+  }
+}

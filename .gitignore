@@ -1,0 +1,15 @@
+node_modules/
+.env*
+!.env.example
+.vercel/
+*.tmp
+*.sqlite*
+*.log
+public/books.json
+public/app.js
+public/core.js
+
+/*.png
+/test*.jpg
+/public/icons.svg
+/public/lucide.txt
