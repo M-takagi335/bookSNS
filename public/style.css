@@ -462,3 +462,28 @@ p {
   padding: 3px 10px;
   color: var(--brand);
 }
+.synopsis {
+  text-align: left;
+  border-top: 1px solid var(--line);
+  margin: 18px 0;
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+.synopsis h3 {
+  font-size: 16px;
+  margin: 0 0 8px;
+}
+#description {
+  font-size: 13px;
+  color: var(--sub);
+}
+#description p {
+  white-space: pre-line;
+  line-height: 1.9;
+  font-size: 15px;
+  margin: 8px 0 12px;
+  color: var(--ink);
+}
+#description .store {
+  margin: 8px 0;
+}

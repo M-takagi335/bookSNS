@@ -39,3 +39,19 @@ test("国会図書館の検索条件", () => {
   assert(+p.get("idx") >= 1);
   assert.deepEqual(parseBooks("<rss><channel/></rss>"), []);
 });
+
+import { plain, matchEdition } from "./api/summary.js";
+test("内容紹介を安全に整形し、別の巻や著者を除く", () => {
+  assert.equal(plain("<b>本</b><br>紹介<script>alert(1)</script>"), "本\n紹介");
+  const book = all.find((b) => b.isbn13 && b.title.includes(" : "));
+  const items = [
+    {
+      trackName: book.title.replace(" : ", " "),
+      artistName: book.author,
+      description: true,
+    },
+  ];
+  assert(matchEdition(items, book.title, book.author));
+  assert(!matchEdition(items, book.title + " 2", book.author));
+  assert(!matchEdition(items, book.title, book.author + "編"));
+});

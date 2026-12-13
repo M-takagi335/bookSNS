@@ -9,7 +9,8 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
-    "fast-xml-parser": "^5.12.1"
+    "fast-xml-parser": "^5.12.1",
+    "html-to-text": "^10.0.1"
   },
   "type": "module",
   "scripts": {

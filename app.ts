@@ -107,7 +107,7 @@ function eligible(b: Book, excluded: Set<string>) {
   return (
     !excluded.has(work(b)) &&
     (!withCover || b.cover) &&
-    (!summary || b.summary) &&
+    (!summary || b.summary || descriptions.get(b.id)?.text) &&
     (!cfg.year || b.date.startsWith(cfg.year.slice(0, 3))) &&
     match(b, q, g, cfg.type) &&
     (mode === 1 ||
@@ -416,6 +416,58 @@ function show(html: string) {
   dialog.showModal();
   dialog.scrollTop = 0;
 }
+type Description = { text?: string; source?: string; link?: string };
+const descriptions = new Map<string, Description>();
+async function loadDescription(b: Book, target: HTMLElement) {
+  target.textContent = "内容紹介を読み込んでいます…";
+  try {
+    let info = descriptions.get(b.id);
+    if (!info) {
+      const params = new URLSearchParams({ id: b.id });
+      if (!b.id.startsWith("a")) {
+        params.set("title", b.title);
+        params.set("author", b.author);
+      }
+      const r = await fetch("/api/summary?" + params, {
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!r.ok) throw Error();
+      info = (await r.json()) as Description;
+      descriptions.set(b.id, info);
+    }
+    if (!target.isConnected) return;
+    if (!info.text && !b.summary) {
+      target.innerHTML = "紹介文が見つかりませんでした。" + store(b);
+      return;
+    }
+    const body = document.createElement("p");
+    body.textContent = info.text || b.summary || "";
+    target.replaceChildren(body);
+    if (info.link && info.source) {
+      const link = document.createElement("a");
+      link.href = info.link;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent =
+        info.source +
+        (info.source === "Apple Books" && !b.id.startsWith("a")
+          ? "（電子版の紹介文）"
+          : "") +
+        " ↗";
+      target.append(link);
+      if (info.source === "Apple Books" && !b.id.startsWith("a"))
+        target.insertAdjacentHTML(
+          "beforeend",
+          store({ ...b, id: "a", link: info.link, google: undefined }),
+        );
+    }
+  } catch {
+    target.innerHTML =
+      "紹介文を取得できませんでした。" +
+      btn("retrySummary", "再読み込み") +
+      store(b);
+  }
+}
 function details(id: string) {
   current = id;
   let b = books.find((x) => x.id === id)!;
@@ -454,7 +506,7 @@ function details(id: string) {
         ? btn("find", b.series, "", false, b.series.split(" ;")[0])
         : "") +
       (b.isbn13 ? "<p>ISBN " + b.isbn13 + "</p>" : "") +
-      esc(b.summary) +
+      '<div class="synopsis"><h3>あらすじ・内容紹介</h3><div id="description" aria-live="polite"></div></div>' +
       '<div class="actions">' +
       names
         .slice(0, 4)
@@ -477,6 +529,7 @@ function details(id: string) {
       "<h3>関連作品</h3>" +
       links(false),
   );
+  void loadDescription(b, $("#description"));
 }
 function settings() {
   let select = (
@@ -495,7 +548,7 @@ function settings() {
     '<h2>設定</h2><form id="prefs">' +
       [
         "表紙がある本のみ",
-        "あらすじがある本のみ",
+        "紹介文を確認済みの本のみ（今回）",
         "閲覧済みを除外",
         "読了済みを除外",
         "シャッフル時の重複防止",
@@ -593,6 +646,12 @@ document.addEventListener("click", (e) => {
   e.preventDefault();
   const { action, v = "" } = el.dataset;
   switch (action) {
+    case "retrySummary":
+      void loadDescription(
+        books.find((b) => b.id === current)!,
+        $("#description"),
+      );
+      return;
     case "retry":
       void discover();
       return;
