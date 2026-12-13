@@ -210,11 +210,11 @@ function refresh(keep = false) {
         menu +
         "</section>" +
         (mode === 0
-          ? "<p>Apple Books 国内有料トップ100より抽選　" +
+          ? "<p>Apple Books 国内有料総合・分野別ランキングより抽選　" +
             books.find((b) => b.rank)?.rankDate?.slice(0, 10) +
             "</p>"
           : mode === 2
-            ? "<p>国内有料トップ100の登録作品を除く、刊行から5年以上の本</p>"
+            ? "<p>取得したランキングの掲載作を除く、刊行年が5年以上前の本</p>"
             : "") +
         (cfg.type || cfg.year || cfg.flags.slice(1, 4).some(Boolean)
           ? btn(
@@ -258,6 +258,15 @@ function refresh(keep = false) {
               (mode === 2 &&
                 +b.date.slice(0, 4) <= new Date().getFullYear() - 5)),
         );
+  if (shelf < 0 && !sort) {
+    // Each work has one ticket even if more than one edition matched.
+    const unique = new Map<string, Book>();
+    for (const b of pool) {
+      const key = work(b);
+      if (!unique.has(key) || !unique.get(key)?.cover) unique.set(key, b);
+    }
+    pool = [...unique.values()];
+  }
   if (shelf < 0 && sort)
     pool.sort((a, b) =>
       sort === 3

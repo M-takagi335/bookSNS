@@ -31,6 +31,21 @@ try {
     await p.waitForTimeout(1500);
     console.log(width, await p.locator(".cover img.loaded").count());
     await p.screenshot({ path: width + ".png" });
+    const ids = async () =>
+      p
+        .locator("article")
+        .evaluateAll((items) => items.map((x) => x.dataset.id));
+    const first = await ids();
+    await p.locator("[data-action=shuffle]:visible").first().click();
+    expect((await ids()).some((id) => first.includes(id))).toBe(false);
+    for (const mode of [0, 2, 1]) {
+      await click('[data-action=mode][data-v="' + mode + '"]');
+      await p.waitForSelector("article");
+    }
+    await click("#tools [data-action=settings]");
+    await p.selectOption("[name=theme]", "ダーク");
+    await click("#prefs .primary");
+    await expect(p.locator("html")).toHaveAttribute("data-theme", "ダーク");
     await click(".fav");
     await click(".book");
     await click('[data-action=save][data-v="1"]');
@@ -46,7 +61,12 @@ try {
     await click("#tools [data-action=search]");
     await p.fill("#query input", "東野圭吾");
     await p.press("#query input", "Enter");
-    await expect(p.locator("article small").first()).toHaveText("東野圭吾");
+    await expect(
+      p
+        .locator("article .book > small")
+        .filter({ hasText: /^東野圭吾$/ })
+        .first(),
+    ).toBeVisible();
     await p.reload({ waitUntil: "domcontentloaded" });
     await p.waitForSelector("article");
     await click("#tools [data-action=shelf]");

@@ -11,16 +11,34 @@ let insert = db.prepare(
   "INSERT INTO books VALUES(" + keys.map(() => "?") + ")",
 );
 let apple = JSON.parse(fs.readFileSync("store.json"));
+const charts = JSON.parse(fs.readFileSync("charts.json"));
+for (const b of Object.values(charts).flat()) {
+  const old = apple.books[b.id];
+  if (!old || !old.rank)
+    apple.books[b.id] = {
+      ...b,
+      raw: [...b.raw, ...(old?.raw || [])],
+      cover: b.cover || old?.cover,
+      status: old?.cover ? "ok" : b.status,
+    };
+}
 const paper = JSON.parse(fs.readFileSync("paper.json"));
 db.exec("BEGIN");
 for (let b of Object.values({ ...apple.books, ...paper })) {
+  // Non-Japanese editions encountered in the JP storefront.
+  if (
+    /^(希望之線|空洞的十字架|魔力的胎動|名偵探的守則|祈念之樹|拉普拉斯的魔女|数学史鉴|社会学的想象力|迷人的生物学|山茶花文具店)$/.test(
+      b.title,
+    )
+  )
+    continue;
   let t = [b.title, ...(b.raw || [])].join(" "),
     n = b.ndc || "";
   let tags = genres.filter(
     (g) => g !== "その他" && g.split("・").some((p) => t.includes(p)),
   );
   for (let [g, re] of Object.entries({
-    小説全般: /小説|文学|フィクション|^91[3]/,
+    小説全般: /小説|文学|(?<!ノン)フィクション|^913/,
     科学: /科学|物理|数学|宇宙|生物|^4/,
     歴史: /歴史|日本史|世界史|^2/,
     ビジネス: /経営|ビジネス/,
@@ -36,12 +54,20 @@ for (let b of Object.values({ ...apple.books, ...paper })) {
     政治: /^31/,
     社会: /^36/,
     日本史: /^21/,
-    "哲学・思想": /^1/,
+    "哲学・思想": /^1[0-3]/,
+    心理学: /^14/,
+    宗教: /^1[6-9]/,
+    世界史: /^20|^2[2-7]/,
+    教育: /^37/,
+    "言語・語学": /^8/,
+    "芸術・文化": /^7/,
+    "IT・テクノロジー": /^007|人工知能|コンピュータ/,
+    ノンフィクション: /^916/,
     その他: /マンガ/,
   }))
     if (re.test(n + " " + t)) tags.push(g);
   b.genres = JSON.stringify(tags.length ? [...new Set(tags)] : ["分類不明"]);
-  if (b.rank) b.rankDate = apple.done.rank;
+  if (b.rank && !b.rankDate) b.rankDate = apple.done.rank;
   insert.run(...keys.map((k) => b[k] ?? null));
 }
 db.exec("COMMIT");

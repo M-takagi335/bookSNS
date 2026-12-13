@@ -62,5 +62,17 @@ export function draw(
     seen.add(key);
     result.push(b);
   }
+  // Keep the sample uniform. Only change the order within the chosen page.
+  if (!sorted) {
+    for (let i = 1; i < result.length; i++) {
+      const prev = result[i - 1];
+      const different = (b: Book) =>
+        b.author !== prev.author &&
+        (!prev.publisher || b.publisher !== prev.publisher);
+      if (different(result[i])) continue;
+      const j = result.findIndex((b, index) => index > i && different(b));
+      if (j > i) [result[i], result[j]] = [result[j], result[i]];
+    }
+  }
   return result;
 }

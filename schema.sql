@@ -3,3 +3,4 @@ CREATE TABLE books(id TEXT PRIMARY KEY,isbn13 TEXT UNIQUE,isbn10 TEXT,title TEXT
 CREATE INDEX by_author ON books(author);
 CREATE INDEX by_type ON books(type,status,date);
 CREATE INDEX by_rank ON books(rank);
+ALTER TABLE books ADD COLUMN chart INTEGER;
