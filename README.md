@@ -24,3 +24,7 @@ Edge環境で node ui.mjs は通信失敗時の再試行と本棚を確認し、
 
 ## データ提供元
 [国立国会図書館作成書誌](https://ndlsearch.ndl.go.jp/help/sitepolicy)を加工。書影は[openBD](https://openbd.jp/terms/)と[Google Books](https://developers.google.com/books/docs/dynamic-links)をISBNで参照。[Apple Books](https://performance-partners.apple.com/search-api)の書籍紹介にはストアへのリンクを併設。[ランキング](https://rss.marketingtools.apple.com/)を利用。データは書籍紹介のみに使用。各提供元の利用条件に従い修正・削除を反映すること。Google Booksのリンク先は各カードの下に表示。Lucide アイコンのライセンスは /lucide.txt を参照。
+
+## 分類と内容紹介
+漫画は検索元のジャンル、NDC・NDLC、書名やシリーズで判別して候補から除外。以前に端末で保存した書誌を消す処理はない。小説とエッセイは大分類だけで判定せず、詳細ジャンル、書誌分類、提供された紹介文を参照する。メタデータの不足により誤分類や表示漏れがあり得る。
+紙の本の内容紹介にはopenBD、著者と書名を照合したApple Books電子版を使用する。紹介文がないときは同名・著者一致の日本語版Wikipediaの作品概要を探す。Wikipediaの抜粋はリンク先の各記事の寄稿者によるもので、[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)で提供される。

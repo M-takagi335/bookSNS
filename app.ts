@@ -94,6 +94,8 @@ function validate(b: Book) {
   );
 }
 const live = $("#live");
+// Older local shelf entries may predate the server's manga filter.
+const screened = new Set<string>();
 function persist() {
   const saved = new Set(lists.flat());
   recent = books.filter((b) => saved.has(b.id));
@@ -174,6 +176,7 @@ async function discover() {
     const data = await remote(params, ctrl.signal);
     if (run !== generation) return;
     remember(data);
+    for (const book of data) screened.add(book.id);
     const excluded = blocked();
     const unique = new Map<string, Book>();
     for (const b of data)
@@ -449,11 +452,11 @@ async function loadDescription(b: Book, target: HTMLElement) {
         params.set("author", b.author);
       }
       const r = await fetch("/api/summary?" + params, {
-        signal: AbortSignal.timeout(12000),
+        signal: AbortSignal.timeout(16000),
       });
       if (!r.ok) throw Error();
       info = (await r.json()) as Description;
-      descriptions.set(b.id, info);
+      if (info.text) descriptions.set(b.id, info);
     }
     if (!target.isConnected) return;
     if (!info.text && !b.summary) {
@@ -463,6 +466,11 @@ async function loadDescription(b: Book, target: HTMLElement) {
     const body = document.createElement("p");
     body.textContent = info.text || b.summary || "";
     target.replaceChildren(body);
+    if (info.source === "Wikipedia") {
+      const note = document.createElement("strong");
+      note.textContent = "作品概要（Wikipedia 日本語版の冒頭より）";
+      target.prepend(note);
+    }
     if (info.link && info.source) {
       const link = document.createElement("a");
       link.href = info.link;
@@ -475,6 +483,11 @@ async function loadDescription(b: Book, target: HTMLElement) {
           : "") +
         " ↗";
       target.append(link);
+      if (info.source === "Wikipedia")
+        target.insertAdjacentHTML(
+          "beforeend",
+          ' 寄稿者 · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>',
+        );
       if (info.source === "Apple Books" && !b.id.startsWith("a"))
         target.insertAdjacentHTML(
           "beforeend",
@@ -496,6 +509,7 @@ function details(id: string) {
     books
       .filter(
         (x) =>
+          screened.has(x.id) &&
           work(x) !== work(b) &&
           x.cover &&
           !has(3, x) &&

@@ -2,6 +2,36 @@ import { XMLParser } from "fast-xml-parser";
 import { isbn } from "../isbn.mjs";
 import { classify, genres } from "../classify.mjs";
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
+// Check the original categories before classify() reduces them to UI genres.
+export function isComic(...fields) {
+  return fields.flat().some((value) => {
+    const text = String(value ?? "")
+      .normalize("NFKC")
+      .replace(/\s+/g, "");
+    return (
+      /^(?:9026|726\.1\d*|Y84(?:-.*)?)$/i.test(text) ||
+      /漫画|まんが|マンガ|コミック|グラフィックノベル|コミカライズ|コミカライズ版|ウェブトゥーン|縦読み|劇画|4コマ|comics?|manga|graphicnovels?|webtoons?|manhwa|manhua/i.test(
+        text,
+      )
+    );
+  });
+}
+export function excludeApple(x) {
+  return (
+    isComic(
+      x.trackName,
+      x.genres,
+      x.genreIds,
+      x["im:name"]?.label,
+      x.category?.attributes?.label,
+      x.category?.attributes?.term,
+      x.category?.attributes?.["im:id"],
+    ) ||
+    /(?:漫画|マンガ|コミック|まんが)版|作画[：:]|コミックエッセイ|フルカラー漫画/.test(
+      x.description || x.summary?.label || "",
+    )
+  );
+}
 const codes = {
   小説全般: "913",
   エッセイ: "914",
@@ -104,6 +134,12 @@ export function parseBooks(xml) {
     );
     if (
       !key ||
+      isComic(
+        x.title,
+        field("dcndl:seriesTitle"),
+        field("category"),
+        field("dc:subject").map((v) => v["#text"] ?? v),
+      ) ||
       !/^https:\/\/ndlsearch\.ndl\.go\.jp\/books\//.test(x.link) ||
       typeof x.title !== "string" ||
       !/[一-龠ぁ-ヿ]/.test(x.title)
@@ -174,43 +210,55 @@ async function lookup(rows) {
 async function alternate(params) {
   let g = params.get("genre");
   let term =
-    genres.includes(g) && g !== "小説全般"
-      ? g
-      : pick([
-          "文学",
+    g === "小説全般"
+      ? pick([
+          "長編小説",
+          "青春小説",
+          "推理小説",
+          "短編小説",
+          "歴史小説",
+          "恋愛小説",
+          "現代小説",
           "小説",
-          "伝記",
-          "民俗学",
-          "文明",
-          "美術",
-          "自然科学",
-          "経済",
-          "文化史",
-          "社会",
-          "哲学",
-          "エッセイ",
-          "日本史",
-          "物理学",
-          "ミステリー",
-          "宇宙",
-          "生物学",
-          "古典",
-          "科学史",
-          "言語学",
-          "教育",
-          "心理学",
-        ]);
+        ])
+      : genres.includes(g)
+        ? g
+        : pick([
+            "文学",
+            "小説",
+            "伝記",
+            "民俗学",
+            "文明",
+            "美術",
+            "自然科学",
+            "経済",
+            "文化史",
+            "社会",
+            "哲学",
+            "エッセイ",
+            "日本史",
+            "物理学",
+            "ミステリー",
+            "宇宙",
+            "生物学",
+            "古典",
+            "科学史",
+            "言語学",
+            "教育",
+            "心理学",
+          ]);
   let data = JSON.parse(
     await read(
       params.has("ids")
         ? "https://itunes.apple.com/lookup?country=jp&id=" + params.get("ids")
-        : "https://itunes.apple.com/search?country=jp&media=ebook&limit=80&term=" +
+        : "https://itunes.apple.com/search?country=jp&media=ebook&explicit=No&limit=80&term=" +
             encodeURIComponent(params.get("q")?.slice(0, 120) || term),
     ),
   );
   return data.results
     .filter(
       (x) =>
+        !excludeApple(x) &&
         /^https:\/\/books\.apple\.com\//.test(x.trackViewUrl) &&
         /^https:\/\/is\d+-ssl\.mzstatic\.com\//.test(x.artworkUrl100) &&
         x.artistName &&
@@ -225,7 +273,10 @@ async function alternate(params) {
       date: x.releaseDate.slice(0, 10),
       type: "電子書籍",
       source: "Apple Books",
-      genres: classify({ title: x.trackName, raw: x.genres }, genres),
+      genres: classify(
+        { title: x.trackName, raw: x.genres, description: x.description },
+        genres,
+      ),
       link: x.trackViewUrl,
       cover: x.artworkUrl100.replace("100x100", "400x400"),
     }));
@@ -242,23 +293,33 @@ async function ranking(params) {
         "/json",
     ),
   ).feed;
-  return feed.entry.map((x, i) => ({
-    id: "a" + x.id.attributes["im:id"],
-    title: x["im:name"].label,
-    author: x["im:artist"].label,
-    date: x["im:releaseDate"].label.slice(0, 10),
-    link: x.id.label,
-    publisher: x["im:publisher"]?.label,
-    type: "電子書籍",
-    source: "Apple Books",
-    genres: classify(
-      { title: x["im:name"].label, raw: [x.category.attributes.label] },
-      genres,
-    ),
-    cover: x["im:image"].at(-1).label.replace("0x170bb", "400x400bb"),
-    rank: i + 1,
-    rankDate: new Date().toISOString(),
-  }));
+  return feed.entry
+    .map((x, i) =>
+      excludeApple(x)
+        ? null
+        : {
+            id: "a" + x.id.attributes["im:id"],
+            title: x["im:name"].label,
+            author: x["im:artist"].label,
+            date: x["im:releaseDate"].label.slice(0, 10),
+            link: x.id.label,
+            publisher: x["im:publisher"]?.label,
+            type: "電子書籍",
+            source: "Apple Books",
+            genres: classify(
+              {
+                title: x["im:name"].label,
+                raw: [x.category.attributes.label],
+                description: x.summary?.label,
+              },
+              genres,
+            ),
+            cover: x["im:image"].at(-1).label.replace("0x170bb", "400x400bb"),
+            rank: i + 1,
+            rankDate: new Date().toISOString(),
+          },
+    )
+    .filter(Boolean);
 }
 async function sample(params) {
   if (params.has("rank")) return ranking(params);

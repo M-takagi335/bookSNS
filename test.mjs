@@ -55,3 +55,69 @@ test("内容紹介を安全に整形し、別の巻や著者を除く", () => {
   assert(!matchEdition(items, book.title + " 2", book.author));
   assert(!matchEdition(items, book.title, book.author + "編"));
 });
+
+import { isComic, excludeApple } from "./api/discover.js";
+test("一般漫画を含めて検索・ランキング・国会図書館の漫画を除外", () => {
+  for (const x of [
+    { genreIds: ["9026"] },
+    { genres: ["マンガ／グラフィックノベル"] },
+    { trackName: "まんがで読む" },
+    { category: { attributes: { term: "Comics & Graphic Novels" } } },
+  ])
+    assert(excludeApple(x));
+  for (const x of [
+    "726.1",
+    "Y84-R20144",
+    "ヤングチャンピオン・コミックス",
+    "４コマ",
+  ])
+    assert(isComic(x));
+  assert(!excludeApple({ trackName: "白夜行", genres: ["小説／文学"] }));
+  const xml =
+    '<rss><channel><item><title>白夜行</title><link>https://ndlsearch.ndl.go.jp/books/test</link><dc:identifier xsi:type="dcndl:ISBN">9784065432723</dc:identifier><dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject></item></channel></rss>';
+  assert.equal(parseBooks(xml).length, 0);
+  assert.equal(parseBooks(xml.replace("726.1", "913.6")).length, 1);
+});
+test("改版の紹介を許可し、漫画版・他の巻・同名異著者は除外", () => {
+  const t = "アーロン収容所 : 西欧ヒューマニズムの限界";
+  const x = {
+    artistName: "会田雄次",
+    trackName: "アーロン収容所 改版 西欧ヒューマニズムの限界",
+    description: true,
+  };
+  assert(matchEdition([x], t, "会田, 雄次"));
+  assert(!matchEdition([{ ...x, genres: ["マンガ"] }], t, "会田雄次"));
+  assert(!matchEdition([x], t + " 2", "会田雄次"));
+  assert(!matchEdition([x], t, "東野圭吾"));
+});
+
+import { classify, genres } from "./classify.mjs";
+test("小説／文学の大分類とエッセイを小説扱いしない", () => {
+  const tags = (b) =>
+    classify({ title: "", raw: ["小説／文学"], ...b }, genres);
+  for (const b of [
+    { raw: ["小説／文学", "エッセイ", "ロマンス"] },
+    { ndc: "914.6" },
+    { title: "随筆集" },
+    { description: "小説家がつづるエッセー集" },
+    { raw: ["歴史小説", "エッセイ"] },
+  ]) {
+    assert(tags(b).includes("エッセイ"));
+    assert(!tags(b).includes("小説全般"));
+    assert(!tags(b).includes("歴史・時代小説"));
+  }
+  for (const b of [
+    {},
+    { raw: ["ノンフィクション"] },
+    { title: "日記" },
+    { title: "小説の書き方" },
+  ])
+    assert(!tags(b).includes("小説全般"));
+  for (const b of [
+    { ndc: "913.6" },
+    { raw: ["短編小説"] },
+    { description: "待望の長篇小説。" },
+    { ndc: "933.7" },
+  ])
+    assert(tags(b).includes("小説全般"));
+});
