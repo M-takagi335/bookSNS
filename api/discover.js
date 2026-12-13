@@ -1,4 +1,5 @@
 import { XMLParser } from "fast-xml-parser";
+import { sampleIds, fromOpenBD } from "../lottery.mjs";
 import { isbn } from "../isbn.mjs";
 import { classify, genres } from "../classify.mjs";
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -230,7 +231,7 @@ export function parseBooks(xml) {
   }
   return [...found.values()];
 }
-async function lookup(rows) {
+async function lookup(rows, random = false) {
   const ids = rows.map((b) => b.id);
   if (!ids.length) return [];
   const [open, google] = await Promise.all([
@@ -245,6 +246,17 @@ async function lookup(rows) {
       .then((g) => JSON.parse(g.slice(g.indexOf("{"), g.lastIndexOf("}") + 1)))
       .catch(() => ({})),
   ]);
+  if (random) {
+    if (!open?.length) throw Error("openBD unavailable");
+    const wanted = new Set(ids);
+    rows = open
+      .filter((r) => wanted.has(r?.summary?.isbn))
+      .map((r) => fromOpenBD(r, isComic))
+      .filter(Boolean);
+    if (!rows.length) throw Error("No matching records");
+    if (!Object.keys(google).length && !open.some((r) => r?.summary?.cover))
+      throw Error("No cover provider");
+  }
   for (const b of rows) {
     const o = open?.find((x) => x?.summary?.isbn === b.id)?.summary.cover,
       a = google?.["ISBN:" + b.id];
@@ -384,9 +396,41 @@ async function ranking(params) {
     )
     .filter(Boolean);
 }
+export function indexFor(params) {
+  if (
+    params.get("q") ||
+    params.has("ids") ||
+    params.has("rank") ||
+    params.get("genre")
+  )
+    return null;
+  const type = params.get("type");
+  if (!type || type === "単行本") return "all";
+  if (type === "新書") return "shinsho";
+  if (type === "文庫") return "bunko";
+  return null;
+}
 async function sample(params) {
   if (params.has("rank")) return ranking(params);
   if (params.has("ids")) return alternate(params);
+  const index = indexFor(params);
+  if (index) {
+    const ids = sampleIds(index);
+    const batch = await lookup(
+      ids.map((id) => ({ id })),
+      true,
+    );
+    if (params.has("old")) {
+      const top = await ranking(params).catch(() => []);
+      const popular = new Set(
+        top.map((x) => x.title.normalize("NFKC").replace(/\s/g, "")),
+      );
+      return batch.filter(
+        (x) => !popular.has(x.title.normalize("NFKC").replace(/\s/g, "")),
+      );
+    }
+    return batch;
+  }
   const jobs = [];
   const type = params.get("type"),
     g = params.get("genre");
@@ -433,6 +477,8 @@ export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "GET") return res.writeHead(405).end();
   const params = new URL(req.url, "https://localhost").searchParams;
+  const index = indexFor(params);
+  if (index) res.setHeader("X-Book-Sampling", "isbn-" + index);
   if (
     params.has("ids") &&
     !/^\d{1,15}(,\d{1,15}){0,19}$/.test(params.get("ids"))

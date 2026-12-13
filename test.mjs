@@ -145,3 +145,46 @@ test("ミステリーと科学新書を狙って取得", () => {
     ),
   );
 });
+
+import { indexFor } from "./api/discover.js";
+import { sampleIds, fromOpenBD } from "./lottery.mjs";
+test("通常と新書・文庫はISBNから抽選。検索とランキングは別経路", () => {
+  for (const [type, index] of [
+    ["", "all"],
+    ["新書", "shinsho"],
+    ["文庫", "bunko"],
+  ]) {
+    assert.equal(indexFor(new URLSearchParams({ type })), index);
+    const ids = sampleIds(index);
+    assert.equal(new Set(ids).size, 100);
+    assert(ids.every((id) => isbn(id)?.isbn13 === id));
+  }
+  for (const q of ["rank=1", "q=本", "genre=科学"])
+    assert.equal(indexFor(new URLSearchParams(q)), null);
+});
+test("索引の順序、重複、総数を検査", () => {
+  const stats = JSON.parse(fs.readFileSync("index/stats.json"));
+  assert(stats.all > 1000000);
+  for (const name of ["all", "shinsho", "bunko"]) {
+    const data = fs.readFileSync("index/" + name + ".bin");
+    assert.equal(data.length, stats[name] * 4);
+    let last = -1;
+    for (let i = 0; i < data.length; i += 4) {
+      const n = data.readUInt32LE(i);
+      if (n <= last || n >= 1e9) throw Error("invalid ISBN index");
+      last = n;
+    }
+  }
+});
+test("新書のシリーズ番号をタイトルに追加しない", () => {
+  const summary = {
+    isbn: "9784121800039",
+    title: "アーロン収容所",
+    series: "中公新書",
+    volume: "123",
+  };
+  assert.equal(fromOpenBD({ summary }, isComic).title, summary.title);
+  assert(
+    !fromOpenBD({ summary: { ...summary, series: "コミックス" } }, isComic),
+  );
+});

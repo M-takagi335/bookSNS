@@ -19,7 +19,10 @@ try {
     waitUntil: "domcontentloaded",
   });
   const batch = async () => {
-    let rows = await (await response).json();
+    let api = await response;
+    expect(api.headers()["x-book-sampling"]).toBe("isbn-all");
+    let rows = await api.json();
+    expect(rows.every((b) => /^9784[0-9]{9}$/.test(b.id))).toBeTruthy();
     await p.waitForSelector('article img.loaded:not([src="/apple.svg"])');
     let ids = await p
       .locator("article")
