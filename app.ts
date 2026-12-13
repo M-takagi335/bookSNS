@@ -56,6 +56,8 @@ let cfg = {
 function theme() {
   document.documentElement.dataset.theme = cfg.theme;
 }
+// This filter only refers to introductions opened on the current page.
+cfg.flags[1] = false;
 theme();
 const has = (i: number, b: Book) => lists[i].includes(b.id);
 let recent: Book[] = [],
@@ -158,7 +160,7 @@ async function remote(params: URLSearchParams, signal: AbortSignal) {
   }
   return [];
 }
-async function discover() {
+async function discover(retry = false) {
   if (active || shelf >= 0 || paused) return;
   const run = generation;
   active = true;
@@ -172,6 +174,9 @@ async function discover() {
   if (q) params.set("q", q.normalize("NFKC").replace(/\s/g, ""));
   if (mode === 2) params.set("old", "1");
   if (mode === 0) params.set("rank", "1");
+  if (retry) params.set("retry", "1");
+  const retryable =
+    !retry && !q && mode === 1 && !cfg.flags[1] && !!(g || cfg.type);
   try {
     const data = await remote(params, ctrl.signal);
     if (run !== generation) return;
@@ -190,18 +195,21 @@ async function discover() {
       );
     active = false;
     if (!pool.length) {
+      if (retryable) return void discover(true);
       paused = true;
       end.innerHTML =
         (grid.childElementCount
           ? "この条件で新しい本が見つかりませんでした。"
           : "条件に合う本が見つかりませんでした。") +
-        btn("retry", "もう一度探す");
+        btn("retry", "もう一度探す") +
+        btn("reset", "絞り込みを解除");
       return;
     }
     more();
   } catch {
     if (run !== generation) return;
     active = false;
+    if (retryable) return void discover(true);
     paused = true;
     end.innerHTML = "書籍を取得できませんでした。" + btn("retry", "再取得");
   }
@@ -411,7 +419,13 @@ function refresh(keep = false, restore = true) {
         (cfg.type || cfg.year || cfg.flags.slice(1, 4).some(Boolean)
           ? btn(
               "settings",
-              [cfg.type, cfg.year, "絞り込み中"].filter(Boolean).join(" "),
+              [
+                cfg.type,
+                cfg.year,
+                cfg.flags[1] ? "紹介文確認済みのみ" : "絞り込み中",
+              ]
+                .filter(Boolean)
+                .join(" "),
               "sliders-horizontal",
             )
           : "");
@@ -758,9 +772,13 @@ document.addEventListener("click", (e) => {
       mode = +v;
       break;
     case "genre":
-      if (v === "新書") cfg.type = cfg.type === v ? "" : v;
-      else {
+      if (v === "新書") {
+        cfg.type = cfg.type === v ? "" : v;
+        if (cfg.type && fictionGenres.has(g)) g = "";
+        if (cfg.type && mode === 0) mode = 1;
+      } else {
         g = v;
+        if (fictionGenres.has(v) && cfg.type === "新書") cfg.type = "";
         if (!v) cfg.type = "";
       }
       break;
@@ -770,10 +788,11 @@ document.addEventListener("click", (e) => {
       refresh(true);
       return;
     case "reset":
-      if (shelf >= 0 || !grid.childElementCount) {
+      {
         home();
         cfg.year = cfg.type = "";
-        cfg.flags = [true, false, false, false, true];
+        cfg.flags[1] = cfg.flags[2] = cfg.flags[3] = false;
+        localStorage.pref = JSON.stringify(cfg);
       }
       break;
     default:
@@ -782,6 +801,11 @@ document.addEventListener("click", (e) => {
   refresh();
   if (action === "search") $("#query input").focus();
 });
+const fictionGenres = new Set(
+  "小説全般 ミステリー サスペンス ホラー 恋愛 SF ファンタジー 青春 ヒューマンドラマ 純文学 歴史・時代小説 ライトノベル 海外文学".split(
+    " ",
+  ),
+);
 const actions = [
   ["home", "ホーム", "house"],
   ["shuffle", "シャッフル", "shuffle"],

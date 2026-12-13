@@ -71,7 +71,55 @@ export function classify(b, genres) {
     "ライトノベル",
     "海外文学",
   ];
-  if (essay || nonfiction || !fiction)
+  const signals = specific + " " + description.slice(0, 600);
+  const clues = {
+    ミステリー: /ミステリ|推理小説|探偵小説|謎解き小説/,
+    サスペンス: /サスペンス|スリラー/,
+    ホラー: /ホラー|怪奇小説|恐怖小説/,
+    恋愛: /恋愛小説|ロマンス|ラブストーリー/,
+    青春: /青春小説|青春ミステリ/,
+    SF: /\bSF\b|SF小説|サイエンスフィクション/i,
+    "歴史・時代小説": /歴史小説|時代小説|時代劇小説/,
+    ヒューマンドラマ: /家族小説|ヒューマンドラマ/,
+    海外文学: /翻訳小説|海外文学|海外小説/,
+    純文学: /純文学/,
+    ライトノベル: /ライトノベル/,
+    ファンタジー: /ファンタジー/,
+    科学: /自然科学|生命科学|物理学|天文学|遺伝子|宇宙の|科学的|脳科学|進化論/,
+    歴史: /日本史|世界史|歴史学|通史|近代史|戦国時代/,
+    日本史: /日本史|日本の歴史|戦国時代|江戸時代/,
+    世界史: /世界史|世界の歴史/,
+    心理学: /心理学/,
+    数学: /数学|数理/,
+    物理学: /物理学|量子力学/,
+    生物学: /生物学|進化論|遺伝子/,
+    宇宙: /宇宙|天文学/,
+    "言語・語学": /語学|言語学/,
+    "IT・テクノロジー": /プログラミング|人工知能|コンピュータ/,
+    "芸術・文化": /美術|芸術|文化史/,
+    その他: /料理|旅行|スポーツ/,
+  };
+  for (const [tag, re] of Object.entries(clues))
+    if (re.test(signals)) tags.push(tag);
+  const subgenre = tags.some(
+    (t) =>
+      fictionTags.includes(t) &&
+      t !== "歴史・時代小説" &&
+      t !== "小説全般" &&
+      t !== "恋愛" &&
+      t !== "青春",
+  );
+  if (!clues["歴史・時代小説"].test(signals) && !fiction)
+    tags = tags.filter((t) => t !== "歴史・時代小説");
+  if (
+    essay ||
+    nonfiction ||
+    !(
+      fiction ||
+      subgenre ||
+      /恋愛小説|青春小説|歴史小説|時代小説|ロマンス小説/.test(signals)
+    )
+  )
     tags = tags.filter((g) => !fictionTags.includes(g));
   else tags.push("小説全般");
   if (essay) tags.push("エッセイ");

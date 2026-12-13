@@ -18,6 +18,9 @@ export function isComic(...fields) {
 }
 export function excludeApple(x) {
   return (
+    /成人向け|アダルト|18禁|R[-－]?18|エロ漫画|ま[●〇○×＊*]こ|ち[●〇○×＊*]ぽ|ポルノ/.test(
+      [x.trackName, x["im:name"]?.label, ...(x.genres || [])].join(" "),
+    ) ||
     isComic(
       x.trackName,
       x.genres,
@@ -55,6 +58,43 @@ const codes = {
   "哲学・思想": "10",
 };
 const years = new Date().getFullYear();
+const labels =
+  "新潮新書|講談社現代新書|中公新書|岩波新書|ちくま新書|光文社新書|集英社新書|ブルーバックス|角川新書|PHP新書|文春新書|平凡社新書|幻冬舎新書|新潮文庫|文春文庫|角川文庫|講談社文庫";
+export function edition(title, description = "") {
+  const suffix = new RegExp("[(【](" + labels + ")(?:版)?[)】]$", "u");
+  const match =
+    suffix.exec(title.normalize("NFKC").trim()) ||
+    suffix.exec(
+      description
+        .replace(/<[^>]+>/g, " ")
+        .normalize("NFKC")
+        .trim(),
+    );
+  return match
+    ? { series: match[1], type: match[1].endsWith("文庫") ? "文庫" : "新書" }
+    : { type: "電子書籍" };
+}
+const terms = {
+  ミステリー: ["推理小説", "本格ミステリ", "ミステリー小説", "探偵小説"],
+  サスペンス: ["心理サスペンス", "サスペンス小説"],
+  ホラー: ["ホラー小説", "怪奇小説"],
+  恋愛: ["恋愛小説", "ロマンス小説"],
+  青春: ["青春小説", "青春ミステリ"],
+  SF: ["SF小説", "サイエンスフィクション"],
+  ヒューマンドラマ: ["ヒューマンドラマ", "家族小説"],
+  "歴史・時代小説": ["時代小説", "歴史小説"],
+  海外文学: ["海外文学", "翻訳小説"],
+  "医学・健康": ["医学", "健康"],
+  "哲学・思想": ["哲学", "思想"],
+  "芸術・文化": ["美術", "文化"],
+  "言語・語学": ["語学", "言語学"],
+  "IT・テクノロジー": ["プログラミング", "人工知能"],
+  教養: ["科学", "哲学", "歴史"],
+  その他: ["料理", "旅行", "スポーツ"],
+};
+function termFor(g) {
+  return Object.hasOwn(terms, g) ? pick(terms[g]) : g;
+}
 export function query(params) {
   const term = params.get("q")?.normalize("NFKC").trim().slice(0, 120);
   if (term) {
@@ -105,9 +145,22 @@ export function query(params) {
             "新潮新書",
           ])
         : pick(["文春文庫", "新潮文庫", "角川文庫", "講談社文庫"]);
-    q.idx = String(1 + Math.floor(Math.random() * 85));
+    if (
+      type === "新書" &&
+      ["科学", "数学", "宇宙", "生物学", "物理学", "医学・健康"].includes(genre)
+    )
+      q.title = "ブルーバックス";
+    if (type === "新書" && ["歴史", "日本史", "世界史"].includes(genre))
+      q.title = pick(["中公新書", "岩波新書", "講談社現代新書"]);
+    q.idx = String(1 + Math.floor(Math.random() * 35));
     q.from = String(Math.max(lo, +year - 2));
     q.until = String(Math.min(max, +year + 2));
+  } else if (genre && genres.includes(genre) && !Object.hasOwn(codes, genre)) {
+    delete q.ndc;
+    q.any = termFor(genre);
+    q.idx = "1";
+    q.from = String(Math.max(lo, +year - 4));
+    q.until = String(Math.min(max, +year + 4));
   }
   return new URLSearchParams(q);
 }
@@ -207,7 +260,7 @@ async function lookup(rows) {
   }
   return rows;
 }
-async function alternate(params) {
+async function alternate(params, override) {
   let g = params.get("genre");
   let term =
     g === "小説全般"
@@ -222,7 +275,7 @@ async function alternate(params) {
           "小説",
         ])
       : genres.includes(g)
-        ? g
+        ? termFor(g)
         : pick([
             "文学",
             "小説",
@@ -252,7 +305,9 @@ async function alternate(params) {
       params.has("ids")
         ? "https://itunes.apple.com/lookup?country=jp&id=" + params.get("ids")
         : "https://itunes.apple.com/search?country=jp&media=ebook&explicit=No&limit=80&term=" +
-            encodeURIComponent(params.get("q")?.slice(0, 120) || term),
+            encodeURIComponent(
+              override || params.get("q")?.slice(0, 120) || term,
+            ),
     ),
   );
   return data.results
@@ -264,14 +319,14 @@ async function alternate(params) {
         x.artistName &&
         Number.isInteger(x.trackId) &&
         /[一-龠ぁ-ヿ]/.test(x.trackName) &&
-        !/無料|試し読み|分冊|お試し/.test(x.trackName),
+        !/無料|試し読み|分冊|お試し|解説目録|小冊子/.test(x.trackName),
     )
     .map((x) => ({
       id: "a" + x.trackId,
       title: x.trackName,
       author: x.artistName,
       date: x.releaseDate.slice(0, 10),
-      type: "電子書籍",
+      ...edition(x.trackName, x.description),
       source: "Apple Books",
       genres: classify(
         { title: x.trackName, raw: x.genres, description: x.description },
@@ -284,8 +339,16 @@ async function alternate(params) {
 async function ranking(params) {
   const g = params.get("genre");
   const genre =
-    { 小説全般: 9031, ビジネス: 9009, 科学: 9019, 歴史: 9015 }[g] ||
-    pick([9031, 9009, 9015, 9019, 9008]);
+    {
+      小説全般: 9031,
+      ミステリー: 9032,
+      サスペンス: 9032,
+      ビジネス: 9009,
+      科学: 9019,
+      歴史: 9015,
+      日本史: 9015,
+      世界史: 9015,
+    }[g] || pick([9031, 9009, 9015, 9019, 9008]);
   const feed = JSON.parse(
     await read(
       "https://itunes.apple.com/jp/rss/toppaidebooks/limit=100/genre=" +
@@ -304,7 +367,7 @@ async function ranking(params) {
             date: x["im:releaseDate"].label.slice(0, 10),
             link: x.id.label,
             publisher: x["im:publisher"]?.label,
-            type: "電子書籍",
+            ...edition(x["im:name"].label, x.summary?.label),
             source: "Apple Books",
             genres: classify(
               {
@@ -325,9 +388,26 @@ async function sample(params) {
   if (params.has("rank")) return ranking(params);
   if (params.has("ids")) return alternate(params);
   const jobs = [];
+  const type = params.get("type"),
+    g = params.get("genre");
+  if (type === "新書" && !params.has("q")) {
+    jobs.push(
+      alternate(params, params.has("retry") ? "講談社現代新書" : "新潮新書"),
+    );
+  } else if (type === "文庫" && !params.has("q")) {
+    jobs.push(alternate(params, pick(["新潮文庫", "角川文庫版"])));
+  } else if (
+    (type === "新書" || type === "文庫") &&
+    !isbn(params.get("q") || "")
+  ) {
+    jobs.push(alternate(params));
+  }
   if (params.get("type") !== "電子書籍")
     jobs.push(
-      read("https://ndlsearch.ndl.go.jp/api/opensearch?" + query(params), 8000)
+      read(
+        "https://ndlsearch.ndl.go.jp/api/opensearch?" + query(params),
+        type || g ? 5500 : 8000,
+      )
         .then(parseBooks)
         .then((rows) => lookup(rows.slice(0, 32))),
     );

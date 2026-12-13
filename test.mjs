@@ -121,3 +121,27 @@ test("小説／文学の大分類とエッセイを小説扱いしない", () =>
   ])
     assert(tags(b).includes("小説全般"));
 });
+
+import { edition } from "./api/discover.js";
+test("新書はレーベル表記から識別し、他の本の引用は除く", () => {
+  assert.equal(edition("星野源論(新潮新書)").type, "新書");
+  assert.equal(edition("演劇入門", "（講談社現代新書）").type, "新書");
+  assert.equal(
+    edition("演劇入門", "他の著作（講談社現代新書）で紹介").type,
+    "電子書籍",
+  );
+  assert.equal(edition("新書の歴史").type, "電子書籍");
+});
+test("ミステリーと科学新書を狙って取得", () => {
+  const p = query(new URLSearchParams({ genre: "ミステリー" }));
+  assert(p.has("any") && !p.has("ndc"));
+  assert.equal(
+    query(new URLSearchParams({ genre: "科学", type: "新書" })).get("title"),
+    "ブルーバックス",
+  );
+  assert(
+    classify({ title: "", description: "本格推理小説" }, genres).includes(
+      "ミステリー",
+    ),
+  );
+});
