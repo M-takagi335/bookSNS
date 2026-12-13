@@ -3,6 +3,23 @@ import { randomInt } from "node:crypto";
 import { isbn } from "./isbn.mjs";
 import { classify, genres } from "./classify.mjs";
 const tables = new Map();
+export function comicISBN(id) {
+  if (!/^9784\d{9}$/.test(id)) return false;
+  if (!tables.has("comics"))
+    tables.set("comics", readFileSync("index/comics.bin"));
+  const buf = tables.get("comics"),
+    target = Number(id.slice(4));
+  let low = 0,
+    high = buf.length / 4;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2),
+      value = buf.readUInt32LE(mid * 4);
+    if (value === target) return true;
+    if (value < target) low = mid + 1;
+    else high = mid;
+  }
+  return false;
+}
 export function sampleIds(name = "all", count = 100) {
   if (!["all", "shinsho", "bunko"].includes(name)) throw Error("Invalid index");
   if (!tables.has(name))
@@ -32,7 +49,8 @@ export function fromOpenBD(record, isComic) {
     [detail?.Subject].flat().find((x) => x?.SubjectSchemeIdentifier === "78")
       ?.SubjectCode || "";
   if (
-    isComic(title, series, publisher) ||
+    comicISBN(s.isbn) ||
+    isComic(title, series, publisher, author, volume) ||
     /^(?:.9|..79)/.test(code) ||
     /成人向け|アダルト|官能小説|エロス|18禁|R-?18|劇画|美少女ゲーム|写真集|ヤングジャンプ|りぼんマスコット|花とゆめ|ガンガン|ジャンプ[・ ]?C|少年サンデー|モーニングKC|別冊フレンド|コミカライズ|まんが|マンガ/i.test(
       title + " " + series,

@@ -1,5 +1,5 @@
 import { XMLParser } from "fast-xml-parser";
-import { sampleIds, fromOpenBD } from "../lottery.mjs";
+import { sampleIds, fromOpenBD, comicISBN } from "../lottery.mjs";
 import { isbn } from "../isbn.mjs";
 import { classify, genres } from "../classify.mjs";
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -10,6 +10,13 @@ export function isComic(...fields) {
       .normalize("NFKC")
       .replace(/\s+/g, "");
     return (
+      /(?:^|\s)KC(?:DX|X)?(?:\s|$)/i.test(
+        String(value ?? "").normalize("NFKC"),
+      ) ||
+      /マガジンZKC|BELOVEKC|KISSKC/i.test(text) ||
+      /comix|(?:^|[^a-z])KC(?:DX|X|デラックス|デザート|キス|スペシャル|$)|^MFC|^SJR$|少年マガジン|少年ジャンプ|ヤングマガジン|ヤンマガ|りぼんマスコット|フラワーコミ|ピクシブシリーズ|カドコミ|集英社リミックス|手塚治虫(?:文庫全集|名作集|傑作選集)|POEBACKS|ぐる漫|BUNCOMI|まんがタイム|少年チャンピオン|少年サンデー|ジャンプSQ|Webtoon|原作.*作画|作画[/:]|／漫画/i.test(
+        text,
+      ) ||
       /^(?:9026|726\.1\d*|Y84(?:-.*)?)$/i.test(text) ||
       /漫画|まんが|マンガ|コミック|グラフィックノベル|コミカライズ|コミカライズ版|ウェブトゥーン|縦読み|劇画|4コマ|comics?|manga|graphicnovels?|webtoons?|manhwa|manhua/i.test(
         text,
@@ -188,6 +195,7 @@ export function parseBooks(xml) {
     );
     if (
       !key ||
+      comicISBN(key.isbn13) ||
       isComic(
         x.title,
         field("dcndl:seriesTitle"),

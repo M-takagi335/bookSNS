@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { isbn } from "./isbn.mjs";
+import { comicISBN } from "./lottery.mjs";
 const path = "coverage.tmp";
 if (!fs.existsSync(path) || process.argv.includes("--refresh")) {
   const r = await fetch("https://api.openbd.jp/v1/coverage", {
@@ -20,11 +21,21 @@ const national = Object.assign(
 );
 const list = JSON.parse(fs.readFileSync(path));
 const unique = new Set();
-let removed = 0,
+const flagged = new Set(
+  Object.values(weeks).flatMap((w) =>
+    Object.keys(w).filter((k) => w[k] === "x"),
+  ),
+);
+let madbRemoved = 0,
+  removed = 0,
   matched = 0;
 for (const value of list) {
   if (!/^9784\d{9}$/.test(value) || !isbn(value)) continue;
-  if (national[value] === "x") {
+  if (comicISBN(value)) {
+    madbRemoved++;
+    continue;
+  }
+  if (flagged.has(value)) {
     removed++;
     continue;
   }
@@ -50,6 +61,7 @@ const stats = {
   weeks: Object.keys(weeks).length,
   matched,
   removed,
+  madbRemoved,
   all: write("all", keys),
   shinsho: write("shinsho", subset("s")),
   bunko: write("bunko", subset("b")),

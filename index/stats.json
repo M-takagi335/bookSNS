@@ -1,10 +1,11 @@
 {
-  "updated": "2026-12-13T04:16:25.379Z",
+  "updated": "2026-12-13T04:24:18.752Z",
   "coverage": 1956504,
   "weeks": 50,
-  "matched": 87237,
-  "removed": 17233,
-  "all": 1724623,
-  "shinsho": 1890,
-  "bunko": 15999
+  "matched": 87065,
+  "removed": 1852,
+  "madbRemoved": 249106,
+  "all": 1490898,
+  "shinsho": 1889,
+  "bunko": 15982
 }

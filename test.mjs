@@ -188,3 +188,35 @@ test("新書のシリーズ番号をタイトルに追加しない", () => {
     !fromOpenBD({ summary: { ...summary, series: "コミックス" } }, isComic),
   );
 });
+
+import { comicISBN } from "./lottery.mjs";
+test("略称・英字レーベルとシリーズ表記のない漫画を除外", () => {
+  for (const label of [
+    "アフタヌーンＫＣ",
+    "マガジンZ KC",
+    "KCDX",
+    "Beam comix",
+    "Flex comix",
+    "MFC",
+    "ヤンマガKC",
+  ])
+    assert(isComic(label), label);
+  assert(comicISBN("9784063492682"));
+  assert(comicISBN("9784757707313"));
+  assert(!comicISBN("9784065432723"));
+  assert(!isComic("講談社現代新書", "小学館文庫"));
+});
+test("抽選用の全索引に漫画単行本ISBNを含めない", () => {
+  const comics = fs.readFileSync("index/comics.bin");
+  assert(comics.length / 4 > 300000);
+  for (const name of ["all", "shinsho", "bunko"]) {
+    const data = fs.readFileSync("index/" + name + ".bin");
+    let j = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const id = data.readUInt32LE(i);
+      while (j < comics.length && comics.readUInt32LE(j) < id) j += 4;
+      if (j < comics.length && comics.readUInt32LE(j) === id)
+        throw Error("comic in " + name);
+    }
+  }
+});

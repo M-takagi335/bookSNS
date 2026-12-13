@@ -36,3 +36,6 @@ Edge環境で node ui.mjs は通信失敗時の再試行と本棚を確認し、
 紙の本の内容紹介にはopenBD、著者と書名を照合したApple Books電子版を使用する。紹介文がないときは同名・著者一致の日本語版Wikipediaの作品概要を探す。Wikipediaの抜粋はリンク先の各記事の寄稿者によるもので、[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)で提供される。
 
 新書は国会図書館のシリーズと、Apple Booksの書名・紹介文の末尾にあるレーベル表記から判定する。新書と科学・歴史等は同時に選べる。小説系のジャンルと新書のボタンを続けて押すと、最後に押した条件に切り替える。通常モードでは絞り込み結果が空のときに一度再試行する。node genre-ui.mjs で新書と複数のジャンル切り替えを実際の通信で確認できる。
+
+## 漫画の除外
+[メディア芸術データベース・データセット v1.2.22](https://github.com/mediaarts-db/dataset/releases/tag/1.2.22)（独立行政法人国立美術館 国立アートリサーチセンター）のマンガ単行本 cm101 を加工して作成。node comic-index.mjs で ISBN-10 を13桁に正規化し、9784 始まりのISBNを index/comics.bin に格納する。版を更新するときはスクリプトのリリース番号と cm101.tmp キャッシュ名を一緒に変更し、続いて node make-index.mjs を実行する。npm test で全抽選索引との共通ISBNが0件であることを確認。国会図書館の検索とopenBD照会時にもISBNとレーベルを確認し、Apple Booksではジャンルや書名などから判定する。未収録の作品や分類漏れには対応しきれない場合がある。
