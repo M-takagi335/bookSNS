@@ -13,6 +13,7 @@ try {
     waitUntil: "domcontentloaded",
   });
   for (const genre of [
+    "小説全般",
     "新書",
     "ミステリー",
     "新書",
@@ -29,6 +30,8 @@ try {
     if (genre === "すべて") continue;
     await p.locator("article .book").first().click();
     await expect(p.locator(".detail")).toContainText(genre);
+    if (genre === "小説全般")
+      await expect(p.locator(".detail")).toContainText(/NDC 9[1-8]3/);
     if (genre === "科学")
       await expect(p.locator(".detail")).toContainText("新書");
     await p.click(".close");

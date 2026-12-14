@@ -545,7 +545,13 @@ function details(id: string) {
       btn("find", b.author, "", false, b.author) +
       "<p>" +
       esc(
-        [b.publisher, b.date, b.type, b.genres.join("・")]
+        [
+          b.publisher,
+          b.date,
+          b.type,
+          b.genres.join("・"),
+          b.ndc ? "NDC " + b.ndc : "",
+        ]
           .filter(Boolean)
           .join("　"),
       ) +

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { isbn } from "./isbn.mjs";
 import { comicISBN } from "./lottery.mjs";
+import { recordSize, subjects } from "./number-groups.mjs";
 const path = "coverage.tmp";
 if (!fs.existsSync(path) || process.argv.includes("--refresh")) {
   const r = await fetch("https://api.openbd.jp/v1/coverage", {
@@ -12,7 +13,7 @@ if (!fs.existsSync(path) || process.argv.includes("--refresh")) {
     throw Error("Incomplete ISBN list");
   fs.writeFileSync(path, JSON.stringify(list));
 }
-const weeks = JSON.parse(fs.readFileSync("national.tmp"));
+const weeks = JSON.parse(fs.readFileSync("national-ndc.tmp"));
 const national = Object.assign(
   {},
   ...Object.keys(weeks)
@@ -55,7 +56,27 @@ const subset = (code) =>
   keys.filter((k) =>
     national["9784" + String(k).padStart(9, "0")]?.endsWith("," + code),
   );
+const rows = [];
+const counts = Object.fromEntries(Object.keys(subjects).map((g) => [g, 0]));
+for (const k of keys) {
+  const info = national["9784" + String(k).padStart(9, "0")];
+  if (!info) continue;
+  const [year, ndc, format] = info.split(",");
+  if (!ndc && !format) continue;
+  for (const [genre, re] of Object.entries(subjects))
+    if (re.test(ndc)) counts[genre]++;
+  const row = Buffer.alloc(recordSize);
+  row.writeUInt32LE(k, 0);
+  row.write(format, 4, 1, "ascii");
+  row.writeUInt16LE(Number(year) || 0, 5);
+  row.write(ndc, 7, recordSize - 7, "ascii");
+  rows.push(row);
+}
+if (!counts["小説全般"])
+  throw Error("NDC not found; update national data first");
+fs.writeFileSync("index/ndc.bin", Buffer.concat(rows));
 const stats = {
+  counts,
   updated: new Date().toISOString(),
   coverage: list.length,
   weeks: Object.keys(weeks).length,

@@ -2,7 +2,48 @@ import { readFileSync } from "node:fs";
 import { randomInt } from "node:crypto";
 import { isbn } from "./isbn.mjs";
 import { classify, genres } from "./classify.mjs";
+import { recordSize, subjects, subjectKey } from "./number-groups.mjs";
 const tables = new Map();
+function ndcTable() {
+  if (!tables.has("ndc")) tables.set("ndc", readFileSync("index/ndc.bin"));
+  return tables.get("ndc");
+}
+function infoAt(buf, i) {
+  const offset = i * recordSize;
+  return {
+    ndc: buf.toString("ascii", offset + 7, offset + recordSize).split("\0")[0],
+    year: buf.readUInt16LE(offset + 5),
+    type: { 115: "新書", 98: "文庫" }[buf[offset + 4]] || "",
+  };
+}
+export function detailsFor(id) {
+  const buf = ndcTable(),
+    value = Number(id.slice(4));
+  let left = 0,
+    right = buf.length / recordSize;
+  while (left < right) {
+    const mid = Math.floor((left + right) / 2),
+      key = buf.readUInt32LE(mid * recordSize);
+    if (key === value) return infoAt(buf, mid);
+    if (key < value) left = mid + 1;
+    else right = mid;
+  }
+  return {};
+}
+function subjectTable(key) {
+  const [, genre, type] = key.split(":");
+  if (subjectKey(genre, type) !== key) throw Error("Invalid subject");
+  const buf = ndcTable(),
+    ids = [];
+  for (let i = 0; i < buf.length / recordSize; i++) {
+    const row = infoAt(buf, i);
+    if (subjects[genre].test(row.ndc) && (!type || row.type === type))
+      ids.push(buf.readUInt32LE(i * recordSize));
+  }
+  const out = Buffer.alloc(ids.length * 4);
+  ids.forEach((id, i) => out.writeUInt32LE(id, i * 4));
+  return out;
+}
 export function comicISBN(id) {
   if (!/^9784\d{9}$/.test(id)) return false;
   if (!tables.has("comics"))
@@ -21,12 +62,20 @@ export function comicISBN(id) {
   return false;
 }
 export function sampleIds(name = "all", count = 100) {
-  if (!["all", "shinsho", "bunko"].includes(name)) throw Error("Invalid index");
+  if (name.startsWith("ndc:")) {
+    if (!tables.has(name)) tables.set(name, subjectTable(name));
+  } else if (!["all", "shinsho", "bunko"].includes(name))
+    throw Error("Invalid index");
   if (!tables.has(name))
     tables.set(name, readFileSync("index/" + name + ".bin"));
   const bytes = tables.get(name),
     size = bytes.length / 4;
   const chosen = new Set();
+  if (count >= size)
+    return Array.from(
+      { length: size },
+      (_, i) => "9784" + String(bytes.readUInt32LE(i * 4)).padStart(9, "0"),
+    );
   while (chosen.size < Math.min(count, size)) chosen.add(randomInt(size));
   return Array.from(
     chosen,
@@ -91,6 +140,10 @@ export function fromOpenBD(record, isComic) {
     source: "国立国会図書館サーチ",
     link: "https://ndlsearch.ndl.go.jp/search?cs=bib&keyword=" + s.isbn,
   };
+  const info = detailsFor(s.isbn);
+  if (info.type) b.type = info.type;
+  if (info.ndc) b.ndc = info.ndc;
+  if (!b.date && info.year) b.date = String(info.year);
   b.genres = classify(b, genres);
   return b;
 }

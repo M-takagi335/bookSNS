@@ -1,3 +1,4 @@
+import { subjectKey } from "../number-groups.mjs";
 import { XMLParser } from "fast-xml-parser";
 import { sampleIds, fromOpenBD, comicISBN } from "../lottery.mjs";
 import { isbn } from "../isbn.mjs";
@@ -405,14 +406,9 @@ async function ranking(params) {
     .filter(Boolean);
 }
 export function indexFor(params) {
-  if (
-    params.get("q") ||
-    params.has("ids") ||
-    params.has("rank") ||
-    params.get("genre")
-  )
-    return null;
+  if (params.get("q") || params.has("ids") || params.has("rank")) return null;
   const type = params.get("type");
+  if (params.get("genre")) return subjectKey(params.get("genre"), type || "");
   if (!type || type === "単行本") return "all";
   if (type === "新書") return "shinsho";
   if (type === "文庫") return "bunko";
@@ -486,7 +482,11 @@ export default async function handler(req, res) {
   if (req.method !== "GET") return res.writeHead(405).end();
   const params = new URL(req.url, "https://localhost").searchParams;
   const index = indexFor(params);
-  if (index) res.setHeader("X-Book-Sampling", "isbn-" + index);
+  if (index)
+    res.setHeader(
+      "X-Book-Sampling",
+      index.startsWith("ndc:") ? "isbn-ndc" : "isbn-" + index,
+    );
   if (
     params.has("ids") &&
     !/^\d{1,15}(,\d{1,15}){0,19}$/.test(params.get("ids"))

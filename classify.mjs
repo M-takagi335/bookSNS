@@ -1,3 +1,4 @@
+import { subjects } from "./number-groups.mjs";
 export function classify(b, genres) {
   let t = [b.title, ...(b.raw || [])].join(" "),
     n = b.ndc || "";
@@ -123,6 +124,13 @@ export function classify(b, genres) {
     tags = tags.filter((g) => !fictionTags.includes(g));
   else tags.push("小説全般");
   if (essay) tags.push("エッセイ");
+  if (n) {
+    tags = tags.filter(
+      (tag) => !["小説全般", "エッセイ", "海外文学"].includes(tag),
+    );
+    for (const [tag, rule] of Object.entries(subjects))
+      if (rule.test(n)) tags.push(tag);
+  }
   return tags.length ? [...new Set(tags)] : ["分類不明"];
 }
 export const genres =

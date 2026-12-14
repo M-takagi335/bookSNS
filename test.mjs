@@ -159,7 +159,7 @@ test("通常と新書・文庫はISBNから抽選。検索とランキングは�
     assert.equal(new Set(ids).size, 100);
     assert(ids.every((id) => isbn(id)?.isbn13 === id));
   }
-  for (const q of ["rank=1", "q=本", "genre=科学"])
+  for (const q of ["rank=1", "q=本", "genre=ミステリー"])
     assert.equal(indexFor(new URLSearchParams(q)), null);
 });
 test("索引の順序、重複、総数を検査", () => {
@@ -219,4 +219,39 @@ test("抽選用の全索引に漫画単行本ISBNを含めない", () => {
         throw Error("comic in " + name);
     }
   }
+});
+
+import { detailsFor } from "./lottery.mjs";
+import { readNdc, subjects } from "./number-groups.mjs";
+test("JAPAN/MARCの084からNDCだけを抽出", () => {
+  assert.equal(
+    readNdc(
+      "000000520 084   |a KH971 |2 kktb\n000000520 084   |a 913.6 |2 njb/10",
+    ),
+    "913.6",
+  );
+  assert(!subjects["小説全般"].test("914.6"));
+  assert(subjects["小説全般"].test("933.7"));
+});
+test("小説と随筆は重複せず新書の形式とNDCは独立", () => {
+  const stats = JSON.parse(fs.readFileSync("index/stats.json"));
+  for (const genre of ["小説全般", "エッセイ", "科学", "歴史"]) {
+    const key = indexFor(new URLSearchParams({ genre }));
+    assert.equal(key, "ndc:" + genre + ":");
+    const ids = sampleIds(key, Infinity);
+    assert.equal(ids.length, stats.counts[genre]);
+    assert(ids.length > 0);
+    assert(ids.every((id) => subjects[genre].test(detailsFor(id).ndc)));
+  }
+  const science = sampleIds(
+    indexFor(new URLSearchParams({ type: "新書", genre: "科学" })),
+    Infinity,
+  );
+  assert(
+    science.length > 0 &&
+      science.every(
+        (id) =>
+          detailsFor(id).type === "新書" && detailsFor(id).ndc.startsWith("4"),
+      ),
+  );
 });

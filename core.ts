@@ -5,6 +5,7 @@ export type Book = {
   type: string;
   date: string;
   series?: string;
+  ndc?: string;
   publisher?: string;
   isbn10?: string;
   isbn13?: string;

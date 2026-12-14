@@ -1,3 +1,4 @@
+import { readNdc } from "./number-groups.mjs";
 import fs from "node:fs";
 import { unzipSync } from "fflate";
 import { isbn } from "./isbn.mjs";
@@ -14,8 +15,8 @@ let links = [
     ].map((m) => m[1]),
   ),
 ];
-const db = fs.existsSync("national.tmp")
-  ? JSON.parse(fs.readFileSync("national.tmp"))
+const db = fs.existsSync("national-ndc.tmp")
+  ? JSON.parse(fs.readFileSync("national-ndc.tmp"))
   : {};
 for (const path of links) {
   if (db[path]) continue;
@@ -33,7 +34,7 @@ for (const path of links) {
       const key = isbn(row.match(/^.{10}020 .*\|a ([\dX-]+)/m)?.[1] || "");
       if (!key) continue;
       const series = row.match(/^.{10}490.*?\|a ([^|\n]+)/m)?.[1] || "";
-      const ndc = row.match(/^.{10}084 .*\|a ([0-9.]+) \|2 ndc/im)?.[1] || "";
+      const ndc = readNdc(row);
       const year = row.match(/^.{10}008 +.{7}(\d{4})/m)?.[1] || "";
       const comic =
         /^.{10}0(?:84|90).*?\|a Y84/m.test(row) ||
@@ -53,7 +54,7 @@ for (const path of links) {
     }
     db[path] = rows;
     console.log(path.slice(-13), Object.keys(rows).length);
-    fs.writeFileSync("national.tmp", JSON.stringify(db));
+    fs.writeFileSync("national-ndc.tmp", JSON.stringify(db));
   } catch (e) {
     console.warn(path, e.message);
   }
